@@ -1,0 +1,12 @@
+---
+features:
+  - |
+    Add ``--image <image>`` to ``image task list`` to list tasks associated
+    with an image, specified by name or ID. This uses the image-scoped
+    tasks endpoint, introduced in Image API v2.12, rather than the legacy
+    tasks endpoint. The output includes task ID, message, status, and
+    update time.
+
+    The ``--image`` option cannot be combined with task filtering, sorting,
+    or pagination options, which the image-scoped endpoint does not support.
+    Without ``--image``, the existing behavior and output are unchanged.
