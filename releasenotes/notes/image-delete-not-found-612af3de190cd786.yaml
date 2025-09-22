@@ -1,0 +1,9 @@
+---
+fixes:
+  - |
+    The ``image delete`` command no longer incorrectly reports that
+    multi-backend support is disabled when an image cannot be found or deleted.
+    It preserves the API error and continues processing the remaining images,
+    reporting failures at the end. This also applies to ``image delete --store``:
+    a 404 response can indicate missing image data in the selected store, not
+    just disabled multi-backend support.

@@ -750,14 +750,13 @@ class DeleteImage(command.Command):
                     image,
                     ignore_missing=False,
                 )
+                # A 404 can mean disabled multi-backend support, but it can
+                # also signal a missing image or image location.
                 image_client.delete_image(
                     image_obj.id,
                     store=parsed_args.store,
                     ignore_missing=False,
                 )
-            except sdk_exceptions.ResourceNotFound:
-                msg = _("Multi Backend support not enabled.")
-                raise exceptions.CommandError(msg)
             except Exception as e:
                 result += 1
                 msg = _(
