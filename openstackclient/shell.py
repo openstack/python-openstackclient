@@ -52,6 +52,10 @@ IGNORED_MODULES = (
     'manilaclient.osc.v2.share_group_type_access',
     'manilaclient.osc.v2.share_group_types',
     'manilaclient.osc.v2.share_groups',
+    # FIXME(stephenfin): Only some share server commands have been migrated.
+    # Keep using the legacy module until the remaining commands are migrated,
+    # then replace this entry with 'manilaclient.osc.v2.share_servers'.
+    'openstackclient.share.v2.share_servers',
 )
 
 

@@ -23,6 +23,19 @@ share security service
    :command: share security service *
 
 
+share server
+------------
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share server delete
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share server list
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share server show
+
+
 share service
 -------------
 

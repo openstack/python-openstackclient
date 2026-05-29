@@ -816,6 +816,9 @@ share_security_service_list = "openstackclient.share.v2.security_services:ListSh
 share_service_set = "openstackclient.share.v2.services:SetShareService"
 share_service_list = "openstackclient.share.v2.services:ListShareService"
 share_service_ensure_shares = "openstackclient.share.v2.services:EnsureShareService"
+share_server_delete = "openstackclient.share.v2.share_servers:DeleteShareServer"
+share_server_show = "openstackclient.share.v2.share_servers:ShowShareServer"
+share_server_list = "openstackclient.share.v2.share_servers:ListShareServer"
 
 [project.entry-points."openstack.volume.v2"]
 consistency_group_add_volume = "openstackclient.volume.v2.consistency_group:AddVolumeToConsistencyGroup"
