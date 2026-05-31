@@ -48,6 +48,7 @@ IGNORED_MODULES = (
     'manilaclient.osc.v2.resource_locks',
     'manilaclient.osc.v2.security_services',
     'manilaclient.osc.v2.services',
+    'manilaclient.osc.v2.share_networks',
     'manilaclient.osc.v2.share_group_snapshots',
     'manilaclient.osc.v2.share_group_type_access',
     'manilaclient.osc.v2.share_group_types',

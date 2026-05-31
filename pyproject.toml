@@ -819,6 +819,12 @@ share_service_ensure_shares = "openstackclient.share.v2.services:EnsureShareServ
 share_server_delete = "openstackclient.share.v2.share_servers:DeleteShareServer"
 share_server_show = "openstackclient.share.v2.share_servers:ShowShareServer"
 share_server_list = "openstackclient.share.v2.share_servers:ListShareServer"
+share_network_list = "openstackclient.share.v2.share_networks:ListShareNetwork"
+share_network_show = "openstackclient.share.v2.share_networks:ShowShareNetwork"
+share_network_create = "openstackclient.share.v2.share_networks:CreateShareNetwork"
+share_network_delete = "openstackclient.share.v2.share_networks:DeleteShareNetwork"
+share_network_set = "openstackclient.share.v2.share_networks:SetShareNetwork"
+share_network_unset = "openstackclient.share.v2.share_networks:UnsetShareNetwork"
 
 [project.entry-points."openstack.volume.v2"]
 consistency_group_add_volume = "openstackclient.volume.v2.consistency_group:AddVolumeToConsistencyGroup"

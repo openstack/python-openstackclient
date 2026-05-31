@@ -16,6 +16,28 @@ share message
    :command: share message *
 
 
+share network
+-------------
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share network create
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share network delete
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share network list
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share network set
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share network show
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share network unset
+
+
 share security service
 ----------------------
 
