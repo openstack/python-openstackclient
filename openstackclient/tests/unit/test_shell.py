@@ -414,6 +414,55 @@ class TestShellCli(TestShell):
         self._assert_cli(flag, kwargs)
 
 
+class TestShellShareTypeCommands(osc_lib_test_utils.TestCase):
+    def test_legacy_share_types_ignored(self):
+        manager = shell.OpenStackShell().command_manager
+        extensions = []
+        for action in ('create', 'delete', 'list', 'set', 'show', 'unset'):
+            for module in (
+                'openstackclient.share.v2.share_types',
+                'manilaclient.osc.v2.share_types',
+            ):
+                entry_point = metadata.EntryPoint(
+                    name=f'share_type_{action}',
+                    value=f'{module}:Command',
+                    group='openstack.share.v2',
+                )
+                extension = mock.Mock(
+                    module_name=module, entry_point=entry_point
+                )
+                extension.name = entry_point.name
+                extensions.append(extension)
+
+        access_entry_point = metadata.EntryPoint(
+            name='share_type_access_list',
+            value='manilaclient.osc.v2.share_type_access:ListShareTypeAccess',
+            group='openstack.share.v2',
+        )
+        extension = mock.Mock(
+            module_name=access_entry_point.module,
+            entry_point=access_entry_point,
+        )
+        extension.name = access_entry_point.name
+        extensions.append(extension)
+
+        with mock.patch(
+            'cliff.commandmanager.stevedore.ExtensionManager',
+            return_value=extensions,
+        ):
+            manager.load_commands('openstack.share.v2')
+
+        for action in ('create', 'delete', 'list', 'set', 'show', 'unset'):
+            self.assertEqual(
+                'openstackclient.share.v2.share_types:Command',
+                manager.commands[f'share type {action}'].value,
+            )
+        self.assertIs(
+            access_entry_point,
+            manager.commands['share type access list'],
+        )
+
+
 class _FakeDistribution(metadata.Distribution):
     """A distribution backed by in-memory metadata files."""
 

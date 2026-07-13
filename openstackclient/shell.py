@@ -54,6 +54,7 @@ IGNORED_MODULES = (
     'manilaclient.osc.v2.share_group_types',
     'manilaclient.osc.v2.share_groups',
     'manilaclient.osc.v2.share_servers',
+    'manilaclient.osc.v2.share_types',
 )
 
 
