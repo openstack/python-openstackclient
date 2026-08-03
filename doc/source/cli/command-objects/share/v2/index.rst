@@ -49,10 +49,19 @@ share server
 ------------
 
 .. autoprogram-cliff:: openstack.share.v2
+   :command: share server abandon
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share server adopt
+
+.. autoprogram-cliff:: openstack.share.v2
    :command: share server delete
 
 .. autoprogram-cliff:: openstack.share.v2
    :command: share server list
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share server set
 
 .. autoprogram-cliff:: openstack.share.v2
    :command: share server show

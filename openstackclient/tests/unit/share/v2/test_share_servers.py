@@ -12,6 +12,8 @@
 
 from unittest import mock
 
+from manilaclient import api_versions
+
 from osc_lib import exceptions
 
 from openstackclient.share.v2 import share_servers
@@ -332,6 +334,443 @@ class TestListShareServer(TestShareServer):
 
         arglist = ['--identifier', 'fake-identifier']
         verifylist = [('identifier', 'fake-identifier')]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+
+
+class TestAdoptShareServer(TestShareServer):
+    def setUp(self):
+        super().setUp()
+
+        self.share_network = (
+            share_fakes.FakeShareNetwork.create_one_share_network()
+        )
+        self.share_networks_mock.get.return_value = self.share_network
+
+        self.share_network_subnet = (
+            share_fakes.FakeShareNetworkSubnet.create_one_share_subnet()
+        )
+        self.share_network_subnets_mock = (
+            self.share_client.share_network_subnets
+        )
+        self.share_network_subnets_mock.reset_mock()
+        self.share_network_subnets_mock.get.return_value = (
+            self.share_network_subnet
+        )
+
+        self.share_server = share_fakes.FakeShareServer.create_one_server()
+        self.share_servers_mock.manage.return_value = self.share_server
+        self.share_servers_mock.get.return_value = self.share_server
+
+        self.cmd = share_servers.AdoptShareServer(self.app, None)
+
+    def test_adopt_missing_args(self):
+        arglist = []
+        verifylist = []
+
+        self.assertRaises(
+            test_utils.ParserException,
+            self.check_parser,
+            self.cmd,
+            arglist,
+            verifylist,
+        )
+
+    def test_adopt(self):
+        arglist = [
+            'myhost@backend',
+            self.share_network.id,
+            'fake-identifier',
+        ]
+        verifylist = [
+            ('host', 'myhost@backend'),
+            ('share_network', self.share_network.id),
+            ('identifier', 'fake-identifier'),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        columns, _data = self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.manage.assert_called_once_with(
+            host='myhost@backend',
+            share_network_id=self.share_network.id,
+            identifier='fake-identifier',
+            driver_options={},
+            share_network_subnet_id=None,
+        )
+        self.assertIn('id', columns)
+
+    def test_adopt_with_driver_options(self):
+        arglist = [
+            'myhost@backend',
+            self.share_network.id,
+            'fake-identifier',
+            '--driver-options',
+            'key1=value1',
+        ]
+        verifylist = [
+            ('host', 'myhost@backend'),
+            ('share_network', self.share_network.id),
+            ('identifier', 'fake-identifier'),
+            ('driver_options', {'key1': 'value1'}),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        self.cmd.take_action(parsed_args)
+
+        call_kwargs = self.share_servers_mock.manage.call_args[1]
+        self.assertEqual({'key1': 'value1'}, call_kwargs['driver_options'])
+
+    def test_adopt_with_subnet_supported_microversion(self):
+        self.share_client.api_version = api_versions.APIVersion("2.51")
+
+        arglist = [
+            'myhost@backend',
+            self.share_network.id,
+            'fake-identifier',
+            '--share-network-subnet',
+            self.share_network_subnet.id,
+        ]
+        verifylist = [
+            ('share_network_subnet', self.share_network_subnet.id),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        self.cmd.take_action(parsed_args)
+
+        call_kwargs = self.share_servers_mock.manage.call_args[1]
+        self.assertEqual(
+            self.share_network_subnet.id,
+            call_kwargs['share_network_subnet_id'],
+        )
+
+    def test_adopt_subnet_not_supported_microversion(self):
+        self.share_client.api_version = api_versions.APIVersion("2.50")
+
+        arglist = [
+            'myhost@backend',
+            self.share_network.id,
+            'fake-identifier',
+            '--share-network-subnet',
+            self.share_network_subnet.id,
+        ]
+        verifylist = [
+            ('share_network_subnet', self.share_network_subnet.id),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+
+    def test_adopt_with_wait(self):
+        arglist = [
+            'myhost@backend',
+            self.share_network.id,
+            'fake-identifier',
+            '--wait',
+        ]
+        verifylist = [('wait', True)]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        with mock.patch(
+            'osc_lib.utils.wait_for_status', return_value=True
+        ) as mock_wait:
+            columns, _data = self.cmd.take_action(parsed_args)
+
+        mock_wait.assert_called_once()
+        self.assertIn('id', columns)
+
+    def test_adopt_with_wait_error(self):
+        arglist = [
+            'myhost@backend',
+            self.share_network.id,
+            'fake-identifier',
+            '--wait',
+        ]
+        verifylist = [('wait', True)]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        with mock.patch('osc_lib.utils.wait_for_status', return_value=False):
+            # Should not raise; command logs an error but still returns
+            columns, _data = self.cmd.take_action(parsed_args)
+
+        self.assertIn('id', columns)
+
+    def test_adopt_backend_details_excluded(self):
+        self.share_server._info['backend_details'] = {'key': 'value'}
+
+        arglist = [
+            'myhost@backend',
+            self.share_network.id,
+            'fake-identifier',
+        ]
+        verifylist = []
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        columns, _data = self.cmd.take_action(parsed_args)
+
+        self.assertNotIn('backend_details', columns)
+
+
+class TestAbandonShareServer(TestShareServer):
+    def setUp(self):
+        super().setUp()
+
+        self.share_servers = share_fakes.FakeShareServer.create_share_servers()
+        self.share_servers_mock.get.return_value = self.share_servers[0]
+        self.cmd = share_servers.AbandonShareServer(self.app, None)
+
+    def test_abandon_missing_args(self):
+        arglist = []
+        verifylist = []
+
+        self.assertRaises(
+            test_utils.ParserException,
+            self.check_parser,
+            self.cmd,
+            arglist,
+            verifylist,
+        )
+
+    def test_abandon_single(self):
+        arglist = [self.share_servers[0].id]
+        verifylist = [('share_server', [self.share_servers[0].id])]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.unmanage.assert_called_once_with(
+            self.share_servers[0]
+        )
+        self.assertIsNone(result)
+
+    def test_abandon_multiple(self):
+        arglist = [
+            self.share_servers[0].id,
+            self.share_servers[1].id,
+        ]
+        verifylist = [
+            (
+                'share_server',
+                [self.share_servers[0].id, self.share_servers[1].id],
+            ),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+
+        self.assertEqual(2, self.share_servers_mock.unmanage.call_count)
+        self.assertIsNone(result)
+
+    def test_abandon_with_force(self):
+        arglist = [self.share_servers[0].id, '--force']
+        verifylist = [
+            ('share_server', [self.share_servers[0].id]),
+            ('force', True),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.unmanage.assert_called_once_with(
+            self.share_servers[0], force=True
+        )
+
+    def test_abandon_exception(self):
+        arglist = [self.share_servers[0].id]
+        verifylist = [('share_server', [self.share_servers[0].id])]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        self.share_servers_mock.unmanage.side_effect = Exception()
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+
+    def test_abandon_with_wait(self):
+        arglist = [self.share_servers[0].id, '--wait']
+        verifylist = [
+            ('share_server', [self.share_servers[0].id]),
+            ('wait', True),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        with mock.patch(
+            'osc_lib.utils.wait_for_delete', return_value=True
+        ) as mock_wait:
+            result = self.cmd.take_action(parsed_args)
+
+        mock_wait.assert_called_once_with(
+            manager=self.share_servers_mock,
+            res_id=self.share_servers[0].id,
+        )
+        self.assertIsNone(result)
+
+    def test_abandon_wait_failure(self):
+        arglist = [self.share_servers[0].id, '--wait']
+        verifylist = [
+            ('share_server', [self.share_servers[0].id]),
+            ('wait', True),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        with mock.patch('osc_lib.utils.wait_for_delete', return_value=False):
+            self.assertRaises(
+                exceptions.CommandError, self.cmd.take_action, parsed_args
+            )
+
+
+class TestSetShareServer(TestShareServer):
+    def setUp(self):
+        super().setUp()
+
+        self.share_server = share_fakes.FakeShareServer.create_one_server()
+        self.share_servers_mock.get.return_value = self.share_server
+        self.cmd = share_servers.SetShareServer(self.app, None)
+
+    def test_set_missing_args(self):
+        arglist = []
+        verifylist = []
+
+        self.assertRaises(
+            test_utils.ParserException,
+            self.check_parser,
+            self.cmd,
+            arglist,
+            verifylist,
+        )
+
+    def test_set_status(self):
+        arglist = [self.share_server.id, '--status', 'active']
+        verifylist = [
+            ('share_server', self.share_server.id),
+            ('status', 'active'),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.reset_state.assert_called_once_with(
+            self.share_server, 'active'
+        )
+        self.assertIsNone(result)
+
+    def test_set_status_without_task_state(self):
+        for version in ('2.56', '2.57'):
+            with self.subTest(api_version=version):
+                self.share_client.api_version = api_versions.APIVersion(
+                    version
+                )
+                self.share_servers_mock.reset_mock()
+                parsed_args = self.check_parser(
+                    self.cmd,
+                    [self.share_server.id, '--status', 'error'],
+                    [('task_state', None)],
+                )
+
+                self.cmd.take_action(parsed_args)
+
+                self.share_servers_mock.reset_state.assert_called_once_with(
+                    self.share_server, 'error'
+                )
+                self.share_servers_mock.reset_task_state.assert_not_called()
+
+    def test_set_status_exception(self):
+        arglist = [self.share_server.id, '--status', 'active']
+        verifylist = [
+            ('share_server', self.share_server.id),
+            ('status', 'active'),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        self.share_servers_mock.reset_state.side_effect = Exception()
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+
+    def test_set_task_state(self):
+        self.share_client.api_version = api_versions.APIVersion("2.57")
+
+        arglist = [
+            self.share_server.id,
+            '--task-state',
+            'migration_starting',
+        ]
+        verifylist = [
+            ('share_server', self.share_server.id),
+            ('task_state', 'migration_starting'),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.reset_task_state.assert_called_once_with(
+            self.share_server, 'migration_starting'
+        )
+
+    def test_set_task_state_without_value(self):
+        self.share_client.api_version = api_versions.APIVersion('2.57')
+        parsed_args = self.check_parser(
+            self.cmd, [self.share_server.id, '--task-state'], []
+        )
+
+        self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.reset_task_state.assert_called_once_with(
+            self.share_server, None
+        )
+
+    def test_set_task_state_without_value_unsupported_microversion(self):
+        self.share_client.api_version = api_versions.APIVersion('2.56')
+        parsed_args = self.check_parser(
+            self.cmd, [self.share_server.id, '--task-state'], []
+        )
+
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+
+        self.share_servers_mock.reset_task_state.assert_not_called()
+
+    def test_set_task_state_none_string(self):
+        self.share_client.api_version = api_versions.APIVersion("2.57")
+
+        arglist = [self.share_server.id, '--task-state', 'none']
+        verifylist = [
+            ('share_server', self.share_server.id),
+            ('task_state', 'none'),
+        ]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.reset_task_state.assert_called_once_with(
+            self.share_server, None
+        )
+
+    def test_set_task_state_unsupported_microversion(self):
+        self.share_client.api_version = api_versions.APIVersion("2.56")
+
+        arglist = [
+            self.share_server.id,
+            '--task-state',
+            'migration_starting',
+        ]
+        verifylist = [
+            ('share_server', self.share_server.id),
+            ('task_state', 'migration_starting'),
+        ]
 
         parsed_args = self.check_parser(self.cmd, arglist, verifylist)
 
