@@ -75,6 +75,7 @@
       - ^releasenotes/.*$
     required-projects:
       - openstack/python-openstackclient
+      - openstack/manila
     vars:
       devstack_localrc:
         LIBS_FROM_GIT: python-openstackclient
@@ -83,9 +84,13 @@
         Q_AGENT: openvswitch
         Q_ML2_TENANT_NETWORK_TYPE: vxlan
         Q_ML2_PLUGIN_MECHANISM_DRIVERS: openvswitch
+        SHARE_DRIVER: manila.tests.share.drivers.dummy.DummyDriver
+        MANILA_DEFAULT_SHARE_TYPE_EXTRA_SPECS: 'snapshot_support=True create_share_from_snapshot_support=True revert_to_snapshot_support=True mount_snapshot_support=True'
+        MANILA_CONFIGURE_DEFAULT_TYPES: True
       devstack_plugins:
         # NOTE(amotoki): Some neutron features are enabled by devstack plugin
         neutron: https://opendev.org/openstack/neutron
+        manila: https://opendev.org/openstack/manila
       devstack_services:
         s-account: true
         s-container: true
@@ -112,6 +117,10 @@
         neutron-conntrack-helper: true
         neutron-ndp-proxy: true
         q-trunk: true
+        m-api: true
+        m-shr: true
+        m-sch: true
+        m-dat: true
       osc_environment:
         PYTHONUNBUFFERED: 'true'
         OS_CLOUD: devstack-admin
