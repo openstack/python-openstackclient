@@ -2,6 +2,13 @@
 Share v2 Commands
 =================
 
+share access rule
+-----------------
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share access rule *
+
+
 share lock
 ----------
 
