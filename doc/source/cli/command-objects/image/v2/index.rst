@@ -144,13 +144,4 @@ cached image
 ------------
 
 .. autoprogram-cliff:: openstack.image.v2
-   :command: cached image list
-
-.. autoprogram-cliff:: openstack.image.v2
-   :command: cached image queue
-
-.. autoprogram-cliff:: openstack.image.v2
-   :command: cached image delete
-
-.. autoprogram-cliff:: openstack.image.v2
-   :command: cached image clear
+   :command: cached image *

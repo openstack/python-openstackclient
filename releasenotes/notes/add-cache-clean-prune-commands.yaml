@@ -1,0 +1,6 @@
+---
+features:
+  - |
+    Add ``cached image clean`` and ``cached image prune`` commands for the
+    Glance Image API 2.18 cache maintenance endpoints
+    (``POST /v2/cache/clean`` and ``POST /v2/cache/prune``).

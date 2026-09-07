@@ -1,6 +1,8 @@
+cache-clean,cached image clean,Clean invalid and stalled cached images.
 cache-clear,cached image clear,"Clear all images from cache, queue or both."
 cache-delete,cached image delete,Delete image from cache/caching queue.
 cache-list,cached image list,Get cache state.
+cache-prune,cached image prune,Prune cached images to reduce cache size.
 cache-queue,cached image queue,Queue image(s) for caching.
 explain,WONTFIX,Describe a specific model.
 image-create,image create,Create a new image.

@@ -13,7 +13,7 @@
 # License for the specific language governing permissions and limitations
 # under the License.
 
-from unittest.mock import call
+from unittest import mock
 
 from openstack import exceptions as sdk_exceptions
 from osc_lib import exceptions
@@ -101,7 +101,7 @@ class TestQueueCache(fakes.TestImagev2):
         self.image_client.find_image.side_effect = images
 
         self.cmd.take_action(parsed_args)
-        calls = [call(i.id) for i in images]
+        calls = [mock.call(i.id) for i in images]
         self.image_client.queue_image.assert_has_calls(calls)
 
 
@@ -148,7 +148,7 @@ class TestCacheDelete(fakes.TestImagev2):
         self.image_client.find_image.side_effect = images
 
         self.cmd.take_action(parsed_args)
-        calls = [call(i.id) for i in images]
+        calls = [mock.call(i.id) for i in images]
         self.image_client.cache_delete_image.assert_has_calls(calls)
 
     def test_cache_delete_multiple_images_exception(self):
@@ -170,7 +170,7 @@ class TestCacheDelete(fakes.TestImagev2):
         self.assertRaises(
             exceptions.CommandError, self.cmd.take_action, parsed_args
         )
-        calls = [call(i.id) for i in images]
+        calls = [mock.call(i.id) for i in images]
         self.image_client.cache_delete_image.assert_has_calls(calls)
 
 
@@ -212,3 +212,60 @@ class TestCacheClear(fakes.TestImagev2):
         self.cmd.take_action(parsed_args)
 
         self.image_client.clear_cache.assert_called_once_with('cache')
+
+
+class TestCacheClean(fakes.TestImagev2):
+    def setUp(self):
+        super().setUp()
+
+        self.image_client.clean_cache.return_value = None
+        self.cmd = cache.CleanCachedImage(self.app, None)
+
+    def test_cache_clean(self):
+        parsed_args = self.check_parser(self.cmd, [], [])
+        self.cmd.take_action(parsed_args)
+
+        self.image_client.clean_cache.assert_called_once_with()
+
+    def test_cache_clean_exception(self):
+        parsed_args = self.check_parser(self.cmd, [], [])
+        self.image_client.clean_cache.side_effect = Exception('boom')
+
+        exc = self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+        self.assertIn('Failed to clean image cache', str(exc))
+        self.assertIn('boom', str(exc))
+
+
+class TestCachePrune(fakes.TestImagev2):
+    def setUp(self):
+        super().setUp()
+
+        self.expected = {
+            'total_files_pruned': 5,
+            'total_bytes_pruned': 104857600,
+        }
+        self.image_client.prune_cache.return_value = self.expected
+        self.cmd = cache.PruneCachedImage(self.app, None)
+
+    def test_cache_prune(self):
+        parsed_args = self.check_parser(self.cmd, [], [])
+        columns, data = self.cmd.take_action(parsed_args)
+
+        self.image_client.prune_cache.assert_called_once_with()
+        self.assertEqual(
+            ['Total Files Pruned', 'Total Bytes Pruned'],
+            columns,
+        )
+        self.assertEqual((5, 104857600), data)
+
+    def test_cache_prune_exception(self):
+        parsed_args = self.check_parser(self.cmd, [], [])
+        self.image_client.prune_cache.side_effect = Exception('boom')
+
+        exc = self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+        self.assertIn('Failed to prune image cache', str(exc))
+        self.assertIn('boom', str(exc))

@@ -10,30 +10,43 @@
 #    License for the specific language governing permissions and limitations
 #    under the License.
 
-import uuid
-
 from openstackclient.tests.functional.image import base
 
 
 class CacheTests(base.BaseImageTests):
     """Functional tests for Cache commands"""
 
-    def test_cached_image(self):
-        """Test cached image operations including queue and clear"""
-        # Create test image
-        name = uuid.uuid4().hex
-        output = self.openstack(
-            f'image create {name}',
+    def test_cached_image_clean_and_prune(self):
+        """Test cached image clean and prune against a live Glance cache."""
+        self.openstack('cached image clean')
+
+        prune_output = self.openstack(
+            'cached image prune',
             parse_output=True,
         )
-        image_id = output["id"]
-        self.assertOutput(name, output['name'])
+        self.assertIn('Total Files Pruned', prune_output)
+        self.assertIn('Total Bytes Pruned', prune_output)
+        self.assertIsInstance(prune_output['Total Files Pruned'], int)
+        self.assertIsInstance(prune_output['Total Bytes Pruned'], int)
+        self.assertGreaterEqual(prune_output['Total Files Pruned'], 0)
+        self.assertGreaterEqual(prune_output['Total Bytes Pruned'], 0)
 
-        # Register cleanup for created image
+    def test_cached_image(self):
+        """Test cached image queue and clear."""
+        # Queue requires an active image. Creating a new image is not
+        # reliable across Glance backends, so reuse an existing one.
+        images = self.openstack(
+            'image list --status active',
+            parse_output=True,
+        )
+        if not images:
+            self.skipTest('No active images available to queue for caching')
+        image_id = images[0]['ID']
+
+        # Register cleanup for the cache entry only; do not delete the image
         self.addCleanup(
             self.openstack, 'cached image delete ' + image_id, fail_ok=True
         )
-        self.addCleanup(self.openstack, 'image delete ' + image_id)
 
         # Queue image for caching
         self.openstack('cached image queue ' + image_id)

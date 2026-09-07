@@ -458,6 +458,8 @@ cached_image_list = "openstackclient.image.v2.cache:ListCachedImage"
 cached_image_queue = "openstackclient.image.v2.cache:QueueCachedImage"
 cached_image_delete = "openstackclient.image.v2.cache:DeleteCachedImage"
 cached_image_clear = "openstackclient.image.v2.cache:ClearCachedImage"
+cached_image_clean = "openstackclient.image.v2.cache:CleanCachedImage"
+cached_image_prune = "openstackclient.image.v2.cache:PruneCachedImage"
 
 [project.entry-points."openstack.network.v2"]
 address_group_create = "openstackclient.network.v2.address_group:CreateAddressGroup"
