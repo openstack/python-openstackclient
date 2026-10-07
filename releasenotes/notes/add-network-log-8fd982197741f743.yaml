@@ -1,0 +1,13 @@
+---
+features:
+  - |
+    The OSC commands for ``network log`` and ``network loggable resources``
+    have been moved from ``python-neutronclient``. The following commands are
+    now available from ``python-openstackclient``:
+
+    * ``network log create``
+    * ``network log delete``
+    * ``network log list``
+    * ``network log set``
+    * ``network log show``
+    * ``network loggable resources list``
