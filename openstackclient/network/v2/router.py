@@ -1062,6 +1062,27 @@ class SetRouter(common.NeutronCommandWithExtraArgs):
             ),
         )
         parser.add_argument(
+            '--availability-zone-hint',
+            metavar='<availability-zone>',
+            action='append',
+            dest='availability_zone_hints',
+            help=_(
+                "Availability Zone in which to place this router "
+                "(Router Availability Zone Hints Writeable extension "
+                "required, repeat option to set multiple availability zones)"
+            ),
+        )
+        parser.add_argument(
+            '--no-availability-zone-hint',
+            action='store_true',
+            dest='no_availability_zone_hints',
+            help=_(
+                "Clear az hints associated with the router. "
+                "Specify both --availability-zone-hint and "
+                "--no-availability-zone-hint to overwrite current value."
+            ),
+        )
+        parser.add_argument(
             '--external-gateway',
             metavar="<network>",
             action='append',
@@ -1139,6 +1160,16 @@ class SetRouter(common.NeutronCommandWithExtraArgs):
         elif parsed_args.no_ha:
             attrs['ha'] = False
 
+        if parsed_args.availability_zone_hints is not None:
+            attrs['availability_zone_hints'] = (
+                parsed_args.availability_zone_hints
+            )
+            if not parsed_args.no_availability_zone_hints:
+                # The REST API will handle validation and duplicates.
+                attrs['availability_zone_hints'] += obj.availability_zone_hints
+        elif parsed_args.no_availability_zone_hints:
+            attrs['availability_zone_hints'] = []
+
         if parsed_args.routes is not None:
             for route in parsed_args.routes:
                 route['nexthop'] = route.pop('gateway')
@@ -1149,6 +1180,7 @@ class SetRouter(common.NeutronCommandWithExtraArgs):
                 attrs['routes'] += obj.routes
         elif parsed_args.no_route:
             attrs['routes'] = []
+
         if (
             parsed_args.disable_snat
             or parsed_args.enable_snat
@@ -1281,6 +1313,13 @@ class UnsetRouter(common.NeutronUnsetCommandWithExtraArgs):
             dest='external_gateways',
         )
         parser.add_argument(
+            '--all-availability-zone-hint',
+            action='store_true',
+            default=False,
+            help=_("Remove all availability zone hints from the router"),
+            dest='availability_zone_hints',
+        )
+        parser.add_argument(
             '--qos-policy',
             action='store_true',
             default=False,
@@ -1327,6 +1366,9 @@ class UnsetRouter(common.NeutronUnsetCommandWithExtraArgs):
 
         if parsed_args.external_gateways:
             attrs['external_gateway_info'] = {}
+
+        if parsed_args.availability_zone_hints:
+            attrs['availability_zone_hints'] = []
 
         attrs.update(
             self._parse_extra_properties(parsed_args.extra_properties)

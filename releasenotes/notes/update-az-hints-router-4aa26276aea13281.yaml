@@ -1,0 +1,11 @@
+features:
+  - |
+    The OSC commands for router availability zone hints updating are now
+    available:
+
+    * ``router set --availability-zone-hint <az_name>`` to add to the existing
+      list.
+    * ``router set --no-availability-zone-hint --availability-zone-hint
+      <az_name>`` to overwrite the existing list.
+    * ``router set --no-availability-zone-hint`` to delete the existing list.
+    * ``router unset --availability-zone-hint`` to delete the existing list.
