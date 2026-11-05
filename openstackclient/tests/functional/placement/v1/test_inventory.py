@@ -501,6 +501,67 @@ class TestAggregateInventory(base.BaseTestCase):
             str(exc),
         )
 
+    def test_with_aggregate_one_fails(self):
+        # Register class cleanup before provider cleanup (LIFO).
+        resource_class = 'CUSTOM_OSC_' + uuid.uuid4().hex.upper()
+        self.resource_class_create(resource_class)
+        rps, agg, _invs = self._setup_two_resource_providers_in_aggregate()
+        rp1_uuid = rps[0]['uuid']
+        rp1_inv = self.resource_inventory_set(rp1_uuid, f'{resource_class}=1')
+        # Create an allocation for custom resource class on first provider
+        consumer = str(uuid.uuid4())
+        alloc = f'rp={rp1_uuid},{resource_class}=1'
+        self.resource_allocation_set(consumer, [alloc])
+        # Try to set allocation ratio for an aggregate. The first set should
+        # fail because we're not going to set the custom resource class (which
+        # is equivalent to trying to remove it) and removal isn't allowed if
+        # there is an allocation of it present. The second set should succeed
+        new_resources = ['VCPU:allocation_ratio=5.0', 'VCPU:total=8']
+        exc = self.assertRaises(
+            exceptions.CommandFailed,
+            self.resource_inventory_set,
+            agg,
+            *new_resources,
+            aggregate=True,
+        )
+        self.assertIn(
+            'Failed to set inventory for 1 of 2 resource providers.', str(exc)
+        )
+        output = exc.stdout + exc.stderr.decode('utf-8')
+        self.assertIn(
+            f'Failed to set inventory for resource provider {rp1_uuid}:',
+            output,
+        )
+        err_txt = (
+            f"Inventory for '{resource_class}' on resource provider '{rp1_uuid}' in "
+            "use."
+        )
+        self.assertIn(err_txt, output)
+        # Placement will default the following internally
+        placement_defaults = [
+            'VCPU:max_unit=2147483647',
+            'VCPU:min_unit=1',
+            'VCPU:reserved=0',
+            'VCPU:step_size=1',
+        ]
+        # Get expected inventory for the second resource provider (succeeded)
+        new_inventories = self._get_expected_inventories(
+            # Since inventories are expected to be fully replaced,
+            # use empty dict for old inventory
+            [{}],
+            new_resources + placement_defaults,
+        )
+        resp = self.resource_inventory_list(rps[1]['uuid'])
+        self.assertDictEqual(
+            new_inventories[0], {r['resource_class']: r for r in resp}
+        )
+        # First resource provider should have remained the same (failed)
+        resp = self.resource_inventory_list(rp1_uuid)
+        self.assertDictEqual(
+            {r['resource_class']: r for r in rp1_inv},
+            {r['resource_class']: r for r in resp},
+        )
+
     def _test_with_aggregate(self, amend=False):
         # Set up some existing inventories with two resource providers
         rps, agg, old_invs = self._setup_two_resource_providers_in_aggregate()

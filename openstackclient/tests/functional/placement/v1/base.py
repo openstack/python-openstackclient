@@ -124,6 +124,88 @@ class BaseTestCase(base.TestCase):
     def resource_provider_delete(self, uuid):
         return self.openstack('resource provider delete ' + uuid)
 
+    def resource_allocation_show(self, consumer_uuid, columns=()):
+        cmd = 'resource provider allocation show ' + consumer_uuid
+        cmd += ' '.join(f' --column {c}' for c in columns)
+        return self.openstack(cmd, parse_output=True)
+
+    def resource_allocation_set(
+        self,
+        consumer_uuid,
+        allocations,
+        project_id=None,
+        user_id=None,
+        consumer_type=None,
+        parse_output=True,
+        may_print_to_stderr=False,
+    ):
+        cmd = 'resource provider allocation set {allocs} {uuid}'.format(
+            uuid=consumer_uuid,
+            allocs=' '.join(f'--allocation {a}' for a in allocations),
+        )
+        if project_id:
+            cmd += f' --project-id {project_id}'
+        if user_id:
+            cmd += f' --user-id {user_id}'
+        if consumer_type:
+            cmd += f' --consumer-type {consumer_type}'
+        self.addCleanup(
+            self._cleanup,
+            'resource provider allocation delete ' + consumer_uuid,
+        )
+        return self.openstack(
+            cmd,
+            parse_output=parse_output,
+            may_print_to_stderr=may_print_to_stderr,
+        )
+
+    def resource_allocation_unset(
+        self,
+        consumer_uuid,
+        provider=None,
+        resource_class=None,
+        parse_output=True,
+        columns=(),
+    ):
+        cmd = f'resource provider allocation unset {consumer_uuid}'
+        if resource_class:
+            cmd += ' ' + ' '.join(
+                f'--resource-class {rc}' for rc in resource_class
+            )
+        if provider:
+            # --provider can be specified multiple times so if we only get
+            # a single string value convert to a list.
+            if isinstance(provider, str):
+                provider = [provider]
+            cmd += ' ' + ' '.join(
+                f'--provider {rp_uuid}' for rp_uuid in provider
+            )
+
+        cmd += ' '.join(f' --column {c}' for c in columns)
+
+        result = self.openstack(cmd, parse_output=parse_output)
+
+        def cleanup(uuid):
+            try:
+                self.openstack('resource provider allocation delete ' + uuid)
+            except exceptions.CommandFailed as exc:
+                # may have already been deleted by a test case
+                message = str(exc).lower()
+                if (
+                    'not found' not in message
+                    and '404' not in message
+                    and 'no resource provider' not in message
+                ):
+                    raise
+
+        self.addCleanup(cleanup, consumer_uuid)
+
+        return result
+
+    def resource_allocation_delete(self, consumer_uuid):
+        cmd = 'resource provider allocation delete ' + consumer_uuid
+        return self.openstack(cmd)
+
     def resource_inventory_show(
         self,
         uuid,

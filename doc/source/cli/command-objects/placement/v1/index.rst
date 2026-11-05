@@ -32,6 +32,12 @@ resource provider aggregate
 .. autoprogram-cliff:: openstack.placement.v1
    :command: resource provider aggregate *
 
+resource provider allocation
+----------------------------
+
+.. autoprogram-cliff:: openstack.placement.v1
+   :command: resource provider allocation *
+
 resource provider inventory
 ---------------------------
 
