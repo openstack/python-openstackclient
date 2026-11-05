@@ -124,6 +124,64 @@ class BaseTestCase(base.TestCase):
     def resource_provider_delete(self, uuid):
         return self.openstack('resource provider delete ' + uuid)
 
+    def resource_inventory_show(
+        self,
+        uuid,
+        resource_class,
+        *,
+        include_used=False,
+    ):
+        resource = self.openstack(
+            f'resource provider inventory show {uuid} {resource_class}',
+            parse_output=True,
+        )
+        if not include_used:
+            del resource['used']
+
+        return resource
+
+    def resource_inventory_list(self, uuid, *, include_used=False):
+        resources = self.openstack(
+            f'resource provider inventory list {uuid}',
+            parse_output=True,
+        )
+        if not include_used:
+            for resource in resources:
+                del resource['used']
+
+        return resources
+
+    def resource_inventory_delete(self, uuid, resource_class=None):
+        cmd = f'resource provider inventory delete {uuid}'
+        if resource_class:
+            cmd += ' --resource-class ' + resource_class
+        self.openstack(cmd)
+
+    def resource_inventory_set(self, uuid, *resources, **kwargs):
+        opts = []
+        if kwargs.get('aggregate'):
+            opts.append('--aggregate')
+        if kwargs.get('amend'):
+            opts.append('--amend')
+        if kwargs.get('dry_run'):
+            opts.append('--dry-run')
+        fmt = 'resource provider inventory set {uuid} {resources} {opts}'
+        cmd = fmt.format(
+            uuid=uuid,
+            resources=' '.join([f'--resource {r}' for r in resources]),
+            opts=' '.join(opts),
+        )
+        return self.openstack(cmd, parse_output=True)
+
+    def resource_inventory_class_set(self, uuid, resource_class, **kwargs):
+        opts = [f'--{k}={v}' for k, v in kwargs.items()]
+        cmd = (
+            'resource provider inventory class set {uuid} {rc} {opts}'.format(
+                uuid=uuid, rc=resource_class, opts=' '.join(opts)
+            )
+        )
+        return self.openstack(cmd, parse_output=True)
+
     def resource_provider_aggregate_list(self, uuid):
         return self.openstack(
             'resource provider aggregate list ' + uuid, parse_output=True

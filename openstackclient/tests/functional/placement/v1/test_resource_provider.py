@@ -179,6 +179,17 @@ class TestResourceProvider14(base.BaseTestCase):
             ),
         )
 
+    def test_return_properly_for_resource_request(self):
+        rp1 = self.resource_provider_create()
+        rp2 = self.resource_provider_create()
+        self.resource_inventory_set(rp1['uuid'], 'PCI_DEVICE=8')
+        self.resource_inventory_set(rp2['uuid'], 'PCI_DEVICE=16')
+        rps = self.resource_provider_list(
+            resources=['PCI_DEVICE=16'], uuid=rp2['uuid']
+        )
+        self.assertEqual(1, len(rps))
+        self.assertEqual(rp2['uuid'], rps[0]['uuid'])
+
 
 class TestResourceProvider114(base.BaseTestCase):
     VERSION = '1.14'
