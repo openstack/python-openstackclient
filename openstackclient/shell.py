@@ -44,6 +44,7 @@ IGNORED_MODULES = (
     'neutronclient.osc.v2.vpnaas',
     'cyborgclient.osc.v2',
     'osc_placement.resources.resource_class',
+    'osc_placement.resources.resource_provider',
     'manilaclient.osc.v2.messages',
     'manilaclient.osc.v2.resource_locks',
     'manilaclient.osc.v2.security_services',
