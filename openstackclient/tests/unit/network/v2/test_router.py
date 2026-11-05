@@ -699,6 +699,66 @@ class TestCreateRouter(network_fakes.TestNetworkV2):
         self.assertEqual(self.columns, columns)
         self.assertCountEqual(self.data, data)
 
+    def test_create_with_evpn_vni_enable_distributed(self):
+        arglist = [
+            '--evpn-vni',
+            '10000',
+            '--enable-evpn-distributed',
+            self.new_router.name,
+        ]
+        verifylist = [
+            ('name', self.new_router.name),
+            ('enable', True),
+            ('distributed', False),
+            ('ha', False),
+            ('evpn_vni', 10000),
+            ('evpn_distributed_enabled', True),
+        ]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        columns, data = self.cmd.take_action(parsed_args)
+
+        self.network_client.create_router.assert_called_once_with(
+            **{
+                'admin_state_up': True,
+                'name': self.new_router.name,
+                'evpn_vni': 10000,
+                'evpn_distributed_enabled': True,
+            }
+        )
+        self.assertEqual(self.columns, columns)
+        self.assertCountEqual(self.data, data)
+
+    def test_create_with_evpn_vni_disable_distributed(self):
+        arglist = [
+            '--evpn-vni',
+            '10000',
+            '--disable-evpn-distributed',
+            self.new_router.name,
+        ]
+        verifylist = [
+            ('name', self.new_router.name),
+            ('enable', True),
+            ('distributed', False),
+            ('ha', False),
+            ('evpn_vni', 10000),
+            ('evpn_distributed_enabled', False),
+        ]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        columns, data = self.cmd.take_action(parsed_args)
+
+        self.network_client.create_router.assert_called_once_with(
+            **{
+                'admin_state_up': True,
+                'name': self.new_router.name,
+                'evpn_vni': 10000,
+                'evpn_distributed_enabled': False,
+            }
+        )
+        self.assertEqual(self.columns, columns)
+        self.assertCountEqual(self.data, data)
+
     def test_create_without_evpn_vni(self):
         arglist = [
             self.new_router.name,

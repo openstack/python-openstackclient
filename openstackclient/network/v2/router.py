@@ -90,6 +90,8 @@ def _get_columns(
         column_map.pop('is_distributed')
     if not hasattr(item, 'evpn_vni') or item.evpn_vni is None:
         hidden_columns.append('evpn_vni')
+    if not hasattr(item, 'evpn_distributed_enabled'):
+        hidden_columns.append('evpn_distributed_enabled')
     return utils.get_osc_show_columns_for_sdk_resource(
         item, column_map, hidden_columns
     )
@@ -265,6 +267,7 @@ def _get_attrs(
     for attr in (
         'enable_default_route_bfd',
         'enable_default_route_ecmp',
+        'evpn_distributed_enabled',
         'evpn_vni',
     ):
         value = getattr(parsed_args, attr, None)
@@ -656,6 +659,27 @@ class CreateRouter(command.ShowOne, common.NeutronCommandWithExtraArgs):
             const=0,
             help=_(
                 "Associate the router with an EVPN using an auto-assigned VNI."
+            ),
+        )
+        parser.add_argument(
+            '--enable-evpn-distributed',
+            dest='evpn_distributed_enabled',
+            default=None,
+            action='store_true',
+            help=_(
+                "Enable EVPN distributed routing on the router (requires "
+                "--evpn-vni or --auto-evpn-vni and server-side [evpn] "
+                "enable_evpn_distributed support)"
+            ),
+        )
+        parser.add_argument(
+            '--disable-evpn-distributed',
+            dest='evpn_distributed_enabled',
+            default=None,
+            action='store_false',
+            help=_(
+                "Disable EVPN distributed routing on the router (requires an "
+                "EVPN VNI)"
             ),
         )
 
