@@ -124,6 +124,19 @@ class BaseTestCase(base.TestCase):
     def resource_provider_delete(self, uuid):
         return self.openstack('resource provider delete ' + uuid)
 
+    def resource_provider_aggregate_list(self, uuid):
+        return self.openstack(
+            'resource provider aggregate list ' + uuid, parse_output=True
+        )
+
+    def resource_provider_aggregate_set(self, uuid, *aggregates, **kwargs):
+        generation = kwargs.get('generation')
+        cmd = f'resource provider aggregate set {uuid} '
+        cmd += ' '.join(f'--aggregate {aggregate}' for aggregate in aggregates)
+        if generation is not None:
+            cmd += f' --generation {generation}'
+        return self.openstack(cmd, parse_output=True)
+
     def resource_class_list(self):
         return self.openstack('resource class list', parse_output=True)
 

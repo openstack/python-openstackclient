@@ -161,6 +161,15 @@ class TestResourceProvider14(base.BaseTestCase):
         rps = self.resource_provider_list(member_of=[agg])
         self.assertEqual([], rps)
 
+    def test_return_properly_for_member_of_request(self):
+        self.resource_provider_create()
+        rp2 = self.resource_provider_create()
+        agg = str(uuid.uuid4())
+        self.resource_provider_aggregate_set(rp2['uuid'], agg)
+        rps = self.resource_provider_list(member_of=[agg])
+        self.assertEqual(1, len(rps))
+        self.assertEqual(rp2['uuid'], rps[0]['uuid'])
+
     def test_return_empty_list_if_no_resource(self):
         rp = self.resource_provider_create()
         self.assertEqual(
