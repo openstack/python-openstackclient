@@ -146,7 +146,7 @@ class TestResourceProvider(base.BaseTestCase):
         # resource param is available starting 1.4
         self.assertRaisesRegex(
             exceptions.CommandFailed,
-            'Operation or argument is not supported',
+            '--os-placement-api-version',
             self.resource_provider_list,
             resources=['1'],
         )
@@ -229,7 +229,7 @@ class TestResourceProvider114(base.BaseTestCase):
             name='mandatory_name_2',
             parent_provider_uuid=parent2['uuid'],
         )
-        self.assertIn('HTTP 400', str(exc))
+        self.assertIn('BadRequestException', str(exc))
 
     def test_resource_provider_list_in_tree(self):
         rp1 = self.resource_provider_create()
@@ -250,7 +250,7 @@ class TestResourceProvider114(base.BaseTestCase):
             self.resource_provider_delete,
             parent['uuid'],
         )
-        self.assertIn('HTTP 409', str(exc))
+        self.assertIn('ConflictException', str(exc))
 
 
 class TestResourceProvider118(base.BaseTestCase):
@@ -265,7 +265,7 @@ class TestResourceProvider118(base.BaseTestCase):
     def test_fail_if_forbidden_trait_wrong_version(self):
         self.assertRaisesRegex(
             exceptions.CommandFailed,
-            'Operation or argument is not supported with version 1.18',
+            '--os-placement-api-version',
             self.resource_provider_list,
             resources=('MEMORY_MB=1024', 'DISK_GB=80'),
             forbidden=('STORAGE_DISK_HDD',),
@@ -278,7 +278,7 @@ class TestResourceProvider122(base.BaseTestCase):
     def test_list_required_trait_any_trait_old_microversion(self):
         self.assertRaisesRegex(
             exceptions.CommandFailed,
-            'Operation or argument is not supported with version 1.22',
+            '--os-placement-api-version',
             self.resource_provider_list,
             resources=('MEMORY_MB=1024', 'DISK_GB=80'),
             required=(

@@ -13,18 +13,24 @@
 import argparse
 from collections.abc import Iterable, Sequence
 from typing import Any
+import uuid
 
+from openstack import utils as sdk_utils
+from osc_lib import exceptions
 from osc_lib import utils
 
 from openstackclient import command
+from openstackclient.i18n import _
 from openstackclient.placement.v1 import common
-from openstackclient.placement import version
 
-BASE_URL = '/resource_providers'
-ALLOCATIONS_URL = BASE_URL + '/{uuid}/allocations'
+# SDK attribute names that map to the user-visible column names
+_RP_COLUMNS: tuple[str, ...] = ('uuid', 'name', 'generation')
+_RP_FIELDS: tuple[str, ...] = ('id', 'name', 'generation')
+_RP_COLUMNS_V14 = (*_RP_COLUMNS, 'root_provider_uuid', 'parent_provider_uuid')
+_RP_FIELDS_V14 = (*_RP_FIELDS, 'root_provider_id', 'parent_provider_id')
 
 
-class CreateResourceProvider(command.ShowOne, version.CheckerMixin):
+class CreateResourceProvider(command.ShowOne):
     """Create a new resource provider"""
 
     def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
@@ -48,27 +54,36 @@ class CreateResourceProvider(command.ShowOne, version.CheckerMixin):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        data = {'name': parsed_args.name}
-
-        if parsed_args.uuid:
-            data['uuid'] = parsed_args.uuid
+        provider_uuid = parsed_args.uuid or str(uuid.uuid4())
+        kwargs: dict[str, Any] = {
+            'name': parsed_args.name,
+            'id': provider_uuid,
+        }
         if parsed_args.parent_provider:
-            self.check_version(version.ge('1.14'))
-            data['parent_provider_uuid'] = parsed_args.parent_provider
+            if not sdk_utils.supports_microversion(placement_client, '1.14'):
+                msg = _(
+                    '--os-placement-api-version 1.14 or greater is required '
+                    'to support the --parent-provider option'
+                )
+                raise exceptions.CommandError(msg)
+            kwargs['parent_provider_uuid'] = parsed_args.parent_provider
 
-        resp = http.request('POST', BASE_URL, json=data)
-        resource = http.request('GET', resp.headers['Location']).json()
+        rp = placement_client.create_resource_provider(**kwargs)
+        # Before microversion 1.20, POST returns 201 with no body. Fetch by
+        # the UUID sent on create, avoiding an ambiguous name-or-ID lookup.
+        if rp.generation is None:
+            rp = placement_client.get_resource_provider(provider_uuid)
 
-        fields: tuple[str, ...] = ('uuid', 'name', 'generation')
-        if self.compare_version(version.ge('1.14')):
-            fields += ('root_provider_uuid', 'parent_provider_uuid')
+        if sdk_utils.supports_microversion(placement_client, '1.14'):
+            return _RP_COLUMNS_V14, utils.get_item_properties(
+                rp, _RP_FIELDS_V14
+            )
+        return _RP_COLUMNS, utils.get_item_properties(rp, _RP_FIELDS)
 
-        return fields, utils.get_dict_properties(resource, fields)
 
-
-class ListResourceProvider(command.Lister, version.CheckerMixin):
+class ListResourceProvider(command.Lister):
     """List resource providers"""
 
     def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
@@ -87,8 +102,8 @@ class ListResourceProvider(command.Lister, version.CheckerMixin):
             help=(
                 'A resource class value pair indicating an amount of '
                 'resource of a specified class that a provider must have the '
-                'capacity to serve. May be repeated.'
-                '(requires at least --os-placement-api-version 1.14)'
+                'capacity to serve. May be repeated. '
+                '(requires at least --os-placement-api-version 1.4)'
             ),
         )
         parser.add_argument(
@@ -128,7 +143,7 @@ class ListResourceProvider(command.Lister, version.CheckerMixin):
             ),
         )
         parser.add_argument(
-            "--member-of",
+            '--member-of',
             default=[],
             action='append',
             metavar='<member_of>',
@@ -150,64 +165,117 @@ class ListResourceProvider(command.Lister, version.CheckerMixin):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[tuple[str, ...], Iterable[tuple[Any, ...]]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        filters = {}
+        filters: dict[str, Any] = {}
         if parsed_args.name:
             filters['name'] = parsed_args.name
         if parsed_args.uuid:
             filters['uuid'] = parsed_args.uuid
         if parsed_args.resource:
-            self.check_version(version.ge('1.4'))
+            if not sdk_utils.supports_microversion(placement_client, '1.4'):
+                msg = _(
+                    '--os-placement-api-version 1.4 or greater is required '
+                    'to support the --resource option'
+                )
+                raise exceptions.CommandError(msg)
             filters['resources'] = ','.join(
-                resource.replace('=', ':') for resource in parsed_args.resource
+                r.replace('=', ':') for r in parsed_args.resource
             )
         if parsed_args.in_tree:
-            self.check_version(version.ge('1.14'))
+            if not sdk_utils.supports_microversion(placement_client, '1.14'):
+                msg = _(
+                    '--os-placement-api-version 1.14 or greater is required '
+                    'to support the --in-tree option'
+                )
+                raise exceptions.CommandError(msg)
             filters['in_tree'] = parsed_args.in_tree
 
-        # We need to handle required and forbidden together as they all end up
-        # in the same query param on the API.
-        # First just check that the requested feature is aligned with the
-        # request microversion
+        # ResourceProvider's automatic version selection may be older than
+        # these filters. Select a sufficient version explicitly when the user
+        # has not configured one; never override an explicit microversion.
+        filter_microversions = []
         required_traits = []
         if parsed_args.required:
-            self.check_version(version.ge('1.18'))
-            if any(',' in required for required in parsed_args.required):
-                self.check_version(version.ge('1.39'))
+            if not sdk_utils.supports_microversion(placement_client, '1.18'):
+                msg = _(
+                    '--os-placement-api-version 1.18 or greater is required '
+                    'to support the --required option'
+                )
+                raise exceptions.CommandError(msg)
+            if any(',' in r for r in parsed_args.required):
+                if not sdk_utils.supports_microversion(
+                    placement_client, '1.39'
+                ):
+                    msg = _(
+                        '--os-placement-api-version 1.39 or greater is '
+                        'required to support OR trait expressions'
+                    )
+                    raise exceptions.CommandError(msg)
+                filter_microversions.append('1.39')
             required_traits = parsed_args.required
 
         forbidden_traits = []
         if parsed_args.forbidden:
-            self.check_version(version.ge('1.22'))
+            if not sdk_utils.supports_microversion(placement_client, '1.22'):
+                msg = _(
+                    '--os-placement-api-version 1.22 or greater is required '
+                    'to support the --forbidden option'
+                )
+                raise exceptions.CommandError(msg)
+            filter_microversions.append('1.22')
             forbidden_traits = ['!' + f for f in parsed_args.forbidden]
 
-        # Then collect the required query params containing both required and
-        # forbidden traits
-        filters['required'] = common.get_required_query_param_from_args(
+        required_params = common.get_required_query_param_from_args(
             required_traits, forbidden_traits
         )
+        if required_params:
+            filters['required'] = required_params
 
         if parsed_args.member_of:
-            # Fail if --member-of but not high enough microversion.
-            self.check_version(version.ge('1.3'))
+            if not sdk_utils.supports_microversion(placement_client, '1.3'):
+                msg = _(
+                    '--os-placement-api-version 1.3 or greater is required '
+                    'to support the --member-of option'
+                )
+                raise exceptions.CommandError(msg)
+            if len(parsed_args.member_of) > 1:
+                if not sdk_utils.supports_microversion(
+                    placement_client, '1.24'
+                ):
+                    msg = _(
+                        '--os-placement-api-version 1.24 or greater is '
+                        'required to repeat the --member-of option'
+                    )
+                    raise exceptions.CommandError(msg)
+                filter_microversions.append('1.24')
             filters['member_of'] = [
                 'in:' + aggs for aggs in parsed_args.member_of
             ]
 
-        resources = http.request('GET', BASE_URL, params=filters).json()[
-            'resource_providers'
-        ]
+        if (
+            placement_client.default_microversion is None
+            and filter_microversions
+        ):
+            filters['microversion'] = max(
+                filter_microversions,
+                key=lambda v: tuple(int(part) for part in v.split('.')),
+            )
 
-        fields: tuple[str, ...] = ('uuid', 'name', 'generation')
-        if self.compare_version(version.ge('1.14')):
-            fields += ('root_provider_uuid', 'parent_provider_uuid')
+        rps = list(placement_client.resource_providers(**filters))
 
-        rows = (utils.get_dict_properties(r, fields) for r in resources)
-        return fields, rows
+        if sdk_utils.supports_microversion(placement_client, '1.14'):
+            columns = _RP_COLUMNS_V14
+            fields = _RP_FIELDS_V14
+        else:
+            columns = _RP_COLUMNS
+            fields = _RP_FIELDS
+
+        rows = (utils.get_item_properties(rp, fields) for rp in rps)
+        return columns, rows
 
 
-class ShowResourceProvider(command.ShowOne, version.CheckerMixin):
+class ShowResourceProvider(command.ShowOne):
     """Show resource provider details"""
 
     def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
@@ -225,25 +293,41 @@ class ShowResourceProvider(command.ShowOne, version.CheckerMixin):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = BASE_URL + '/' + parsed_args.uuid
-        resource = http.request('GET', url).json()
+        rp = placement_client.get_resource_provider(parsed_args.uuid)
 
-        fields: tuple[str, ...] = ('uuid', 'name', 'generation')
-        if self.compare_version(version.ge('1.14')):
-            fields += ('root_provider_uuid', 'parent_provider_uuid')
+        if sdk_utils.supports_microversion(placement_client, '1.14'):
+            columns = _RP_COLUMNS_V14
+            fields = _RP_FIELDS_V14
+        else:
+            columns = _RP_COLUMNS
+            fields = _RP_FIELDS
+
+        data = list(utils.get_item_properties(rp, fields))
 
         if parsed_args.allocations:
-            allocs_url = ALLOCATIONS_URL.format(uuid=parsed_args.uuid)
-            allocs = http.request('GET', allocs_url).json()['allocations']
-            resource['allocations'] = allocs
-            fields += ('allocations',)
+            allocs = {}
+            for allocation in placement_client.resource_provider_allocations(
+                parsed_args.uuid
+            ):
+                entry = {'resources': allocation.resources}
+                # Preserve the API output shape, including a nullable consumer
+                # generation from microversion 1.28 onwards.
+                if allocation.microversion is not None and tuple(
+                    int(part) for part in allocation.microversion.split('.')
+                ) >= (1, 28):
+                    entry['consumer_generation'] = (
+                        allocation.consumer_generation
+                    )
+                allocs[allocation.consumer_id] = entry
+            columns = (*columns, 'allocations')
+            data.append(allocs)
 
-        return fields, utils.get_dict_properties(resource, fields)
+        return columns, data
 
 
-class SetResourceProvider(command.ShowOne, version.CheckerMixin):
+class SetResourceProvider(command.ShowOne):
     """Update an existing resource provider"""
 
     def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
@@ -271,10 +355,9 @@ class SetResourceProvider(command.ShowOne, version.CheckerMixin):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = BASE_URL + '/' + parsed_args.uuid
-        data = dict(name=parsed_args.name)
+        kwargs: dict[str, Any] = {'name': parsed_args.name}
         # Not knowing the previous state of a resource the client cannot catch
         # it, but if the user tries to re-parent a resource provider the server
         # returns an easy to understand error:
@@ -283,15 +366,23 @@ class SetResourceProvider(command.ShowOne, version.CheckerMixin):
         #     re-parenting a provider is not currently allowed.
         #     (HTTP 400)
         if parsed_args.parent_provider:
-            self.check_version(version.ge('1.14'))
-            data['parent_provider_uuid'] = parsed_args.parent_provider
-        resource = http.request('PUT', url, json=data).json()
+            if not sdk_utils.supports_microversion(placement_client, '1.14'):
+                msg = _(
+                    '--os-placement-api-version 1.14 or greater is required '
+                    'to support the --parent-provider option'
+                )
+                raise exceptions.CommandError(msg)
+            kwargs['parent_provider_id'] = parsed_args.parent_provider
 
-        fields: tuple[str, ...] = ('uuid', 'name', 'generation')
-        if self.compare_version(version.ge('1.14')):
-            fields += ('root_provider_uuid', 'parent_provider_uuid')
+        rp = placement_client.update_resource_provider(
+            parsed_args.uuid, **kwargs
+        )
 
-        return fields, utils.get_dict_properties(resource, fields)
+        if sdk_utils.supports_microversion(placement_client, '1.14'):
+            return _RP_COLUMNS_V14, utils.get_item_properties(
+                rp, _RP_FIELDS_V14
+            )
+        return _RP_COLUMNS, utils.get_item_properties(rp, _RP_FIELDS)
 
 
 class DeleteResourceProvider(command.Command):
@@ -305,7 +396,7 @@ class DeleteResourceProvider(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        http = self.app.client_manager.placement
-
-        url = BASE_URL + '/' + parsed_args.uuid
-        http.request('DELETE', url)
+        placement_client = self.app.client_manager.sdk_connection.placement
+        placement_client.delete_resource_provider(
+            parsed_args.uuid, ignore_missing=False
+        )
