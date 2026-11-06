@@ -107,7 +107,7 @@ class TestInventory(base.BaseTestCase):
         # microversion < 1.5 and --resource-class is not specified.
         self.assertRaisesRegex(
             exceptions.CommandFailed,
-            base.ARGUMENTS_REQUIRED % '--resource-class',
+            '--os-placement-api-version',
             self.resource_inventory_delete,
             'fake_uuid',
         )
@@ -282,8 +282,7 @@ class TestSetInventory(base.BaseTestCase):
         agg = str(uuid.uuid4())
         self.assertRaisesRegex(
             exceptions.CommandFailed,
-            'Operation or argument is not supported with version 1.0; '
-            'requires at least version 1.3',
+            '--os-placement-api-version',
             self.resource_inventory_set,
             agg,
             'MEMORY_MB=16',
@@ -407,22 +406,20 @@ class TestAggregateInventory(base.BaseTestCase):
         for rp, inventory in zip(rps, new_inventories):
             for rc, inv in inventory.items():
                 inv['resource_provider'] = rp['uuid']
-                # For full replacement (not amend) case these values should
-                # be set to empty string.
+                # For full replacement (not amend) case these values are
+                # absent from the dry-run dict and appear as null in JSON.
                 for key in (
                     'max_unit',
                     'min_unit',
                     'reserved',
                     'step_size',
                     'total',
-                    'reserved',
-                    'step_size',
                 ):
                     if key not in inv:
-                        inv[key] = ''
+                        inv[key] = None
             expected[rp['uuid']] = inventory
         # Reformat raw response (list of inventories) as well
-        resp_dict: dict[str, dict[str, dict[str, str | float]]] = (
+        resp_dict: dict[str, dict[str, dict[str, str | float | None]]] = (
             collections.defaultdict(dict)
         )
         for row in resp:
@@ -438,7 +435,7 @@ class TestAggregateInventory(base.BaseTestCase):
     def _get_expected_inventories(self, old_inventories, resources):
         new_inventories = []
         for old_inventory in old_inventories:
-            new_inventory: dict[str, dict[str, str | float]] = (
+            new_inventory: dict[str, dict[str, str | float | None]] = (
                 collections.defaultdict(dict)
             )
             new_inventory.update(copy.deepcopy(old_inventory))

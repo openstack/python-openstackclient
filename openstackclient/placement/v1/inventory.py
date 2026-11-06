@@ -11,23 +11,17 @@
 # under the License.
 
 import argparse
-import collections
 from collections.abc import Iterable, Sequence
 import itertools
-from typing import Any
+from typing import Any, cast
 
+from openstack.placement.v1 import resource_provider_inventory as _inventory
+from openstack import utils as sdk_utils
 from osc_lib import exceptions
-from osc_lib.i18n import _
-from osc_lib import utils
 
 from openstackclient import command
-from openstackclient.placement.v1 import common
-from openstackclient.placement import version
+from openstackclient.i18n import _
 
-BASE_URL = '/resource_providers/{uuid}/inventories'
-PER_CLASS_URL = BASE_URL + '/{resource_class}'
-RP_BASE_URL = '/resource_providers'
-USAGES_BASE_URL = '/resource_providers/{uuid}/usages'
 FIELDS = {
     # optional fields
     'allocation_ratio': (
@@ -91,7 +85,7 @@ def parse_resource_argument(resource: str) -> tuple[str, str, int | float]:
         return name, field, int(value)
 
 
-class SetInventory(command.Lister, version.CheckerMixin):
+class SetInventory(command.Lister):
     """Replaces the set of inventory records for the resource provider.
 
     Note that by default this is a full replacement of the existing inventory.
@@ -154,52 +148,65 @@ class SetInventory(command.Lister, version.CheckerMixin):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[tuple[str, ...], Iterable[tuple[Any, ...]]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
         if parsed_args.aggregate:
-            self.check_version(version.ge('1.3'))
-            filters = {'member_of': parsed_args.uuid}
-            url = common.url_with_filters(RP_BASE_URL, filters)
-            rps = http.request('GET', url).json()['resource_providers']
+            if not sdk_utils.supports_microversion(placement_client, '1.3'):
+                msg = _(
+                    '--os-placement-api-version 1.3 or greater is required '
+                    "to support the 'inventory set --aggregate' option"
+                )
+                raise exceptions.CommandError(msg)
+            rps = list(
+                placement_client.resource_providers(member_of=parsed_args.uuid)
+            )
             if not rps:
                 raise exceptions.CommandError(
                     f'No resource providers found in aggregate with '
                     f'uuid {parsed_args.uuid}.'
                 )
         else:
-            url = RP_BASE_URL + '/' + parsed_args.uuid
-            rps = [http.request('GET', url).json()]
+            rps = [placement_client.get_resource_provider(parsed_args.uuid)]
 
-        resources_list = []
+        resources_list: list[
+            tuple[
+                str,
+                list[_inventory.ResourceProviderInventory]
+                | dict[str, dict[str, Any]],
+            ]
+        ] = []
         ret = 0
         for rp in rps:
-            inventories: collections.defaultdict[str, Any]
-            inventories = collections.defaultdict(dict)
-            url = BASE_URL.format(uuid=rp['uuid'])
-            if parsed_args.amend:
-                # Get existing inventories
-                # TODO(melwitt): Do something to handle the possibility of the
-                # GET failing here (example: resource provider deleted from
-                # underneath us).
-                payload = http.request('GET', url).json()
-                inventories.update(payload['inventories'])
-                payload['inventories'] = inventories
-            else:
-                payload = {
-                    'inventories': inventories,
-                    'resource_provider_generation': rp['generation'],
-                }
+            inventories: dict[str, dict[str, Any]] = {}
 
-            # Apply resource values to inventories
+            if parsed_args.amend:
+                existing = list(
+                    placement_client.resource_provider_inventories(rp.id)
+                )
+                for inv in existing:
+                    inventories[inv.resource_class] = {
+                        f: getattr(inv, f)
+                        for f in FIELDS
+                        if getattr(inv, f) is not None
+                    }
+
             for r in parsed_args.resource:
                 name, field, value = parse_resource_argument(r)
+                if name not in inventories:
+                    inventories[name] = {}
                 inventories[name][field] = value
 
             try:
                 if not parsed_args.dry_run:
-                    resources = http.request('PUT', url, json=payload).json()
+                    placement_client.set_resource_provider_inventories(
+                        rp.id, inventories, rp.generation
+                    )
+                    updated_inventories = list(
+                        placement_client.resource_provider_inventories(rp.id)
+                    )
+                    resources_list.append((rp.id, updated_inventories))
                 else:
-                    resources = payload
+                    resources_list.append((rp.id, inventories))
             except Exception as exp:
                 if parsed_args.aggregate:
                     self.log.error(
@@ -207,12 +214,11 @@ class SetInventory(command.Lister, version.CheckerMixin):
                             'Failed to set inventory for '
                             'resource provider %(rp)s: %(exp)s.'
                         ),
-                        {'rp': rp['uuid'], 'exp': exp},
+                        {'rp': rp.id, 'exp': exp},
                     )
                     ret += 1
                     continue
                 raise
-            resources_list.append((rp['uuid'], resources))
 
         if ret > 0:
             msg = _(
@@ -221,38 +227,63 @@ class SetInventory(command.Lister, version.CheckerMixin):
             ) % {'ret': ret, 'total': len(rps)}
             raise exceptions.CommandError(msg)
 
-        def get_rows(
-            fields: tuple[str, ...],
-            resources: dict[str, Any],
+        fields: tuple[str, ...] = ('resource_class', *FIELDS)
+
+        def get_rows_from_objects(
+            inv_list: list[_inventory.ResourceProviderInventory],
             rp_uuid: str | None = None,
         ) -> Iterable[tuple[Any, ...]]:
-            inventories = [
-                dict(resource_class=k, **v)
-                for k, v in resources['inventories'].items()
-            ]
             prepend = (rp_uuid,) if rp_uuid else ()
-            # This is a generator expression
-            rows = (
-                prepend + utils.get_dict_properties(i, fields)
-                for i in inventories
+            return (
+                (
+                    *prepend,
+                    inv.resource_class,
+                    *tuple(getattr(inv, f) for f in FIELDS),
+                )
+                for inv in inv_list
             )
-            return rows
 
-        fields: tuple[str, ...] = ('resource_class', *FIELDS)
+        def get_rows_from_dict(
+            inv_dict: dict[str, dict[str, Any]],
+            rp_uuid: str | None = None,
+        ) -> Iterable[tuple[Any, ...]]:
+            prepend = (rp_uuid,) if rp_uuid else ()
+            return (
+                (*prepend, rc, *tuple(inv.get(f) for f in FIELDS))
+                for rc, inv in inv_dict.items()
+            )
+
         if parsed_args.aggregate:
-            # If this is an aggregate batch, create output that will include
-            # resource provider as the first field to differentiate the values
             rows: Iterable[Any] = ()
-            for rp_uuid, resources in resources_list:
-                subrows = get_rows(fields, resources, rp_uuid=rp_uuid)
+            for rp_id, result in resources_list:
+                # Dry runs store dictionaries; normal runs store SDK objects.
+                # mypy cannot infer this link to dry_run, so cast accordingly.
+                if parsed_args.dry_run:
+                    subrows = get_rows_from_dict(
+                        cast(dict[str, dict[str, Any]], result), rp_uuid=rp_id
+                    )
+                else:
+                    subrows = get_rows_from_objects(
+                        cast(
+                            list[_inventory.ResourceProviderInventory], result
+                        ),
+                        rp_uuid=rp_id,
+                    )
                 rows = itertools.chain(rows, subrows)
             fields = ('resource_provider', *fields)
             return fields, rows
         else:
-            # If this was not an aggregate batch, show output for the one
-            # resource provider (show payload of the first item in the list),
-            # keeping the behavior prior to the addition of --aggregate option
-            return fields, get_rows(fields, resources_list[0][1])
+            rp_id, result = resources_list[0]
+            # As above, dry_run determines the stored type, making these casts
+            # safe even though mypy cannot infer that relationship.
+            if parsed_args.dry_run:
+                return fields, get_rows_from_dict(
+                    cast(dict[str, dict[str, Any]], result)
+                )
+            else:
+                return fields, get_rows_from_objects(
+                    cast(list[_inventory.ResourceProviderInventory], result)
+                )
 
 
 class SetClassInventory(command.ShowOne):
@@ -273,40 +304,52 @@ class SetClassInventory(command.ShowOne):
         )
         parser.add_argument('resource_class', metavar='<class>', help=RC_HELP)
         for name, help in FIELDS.items():
+            hyphen_name = name.replace('_', '-')
             parser.add_argument(
-                '--' + name,
+                '--' + hyphen_name,
+                dest=name,
                 metavar=f'<{name}>',
                 required=name in ('total',),
                 type=float if name in ('allocation_ratio',) else int,
                 help=help,
             )
+            if hyphen_name != name:
+                parser.add_argument(
+                    '--' + name,
+                    dest=name,
+                    metavar=f'<{name}>',
+                    type=float if name in ('allocation_ratio',) else int,
+                    help=argparse.SUPPRESS,
+                )
         return parser
 
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = RP_BASE_URL + '/' + parsed_args.uuid
-        rp = http.request('GET', url).json()
+        rp = placement_client.get_resource_provider(parsed_args.uuid)
 
-        payload = {'resource_provider_generation': rp['generation']}
+        field_values = {}
         for field in FIELDS:
             value = getattr(parsed_args, field, None)
             if value is not None:
-                payload[field] = value
+                field_values[field] = value
 
-        url = PER_CLASS_URL.format(
-            uuid=parsed_args.uuid, resource_class=parsed_args.resource_class
+        rpi = placement_client.update_resource_provider_inventory(
+            parsed_args.resource_class,
+            resource_provider=parsed_args.uuid,
+            resource_provider_generation=rp.generation,
+            **field_values,
         )
-        resource = http.request('PUT', url, json=payload).json()
+
         return (
             tuple(FIELDS),
-            utils.get_dict_properties(resource, tuple(FIELDS)),
+            tuple(getattr(rpi, f) for f in FIELDS),
         )
 
 
-class DeleteInventory(command.Command, version.CheckerMixin):
+class DeleteInventory(command.Command):
     """Delete the inventory.
 
     Depending on the resource class argument presence, delete all inventory for
@@ -324,7 +367,6 @@ class DeleteInventory(command.Command, version.CheckerMixin):
         parser.add_argument(
             '--resource-class',
             metavar='<resource_class>',
-            required=self.compare_version(version.lt('1.5')),
             help=(
                 RC_HELP + '\n'
                 'This argument can be omitted starting with '
@@ -336,17 +378,25 @@ class DeleteInventory(command.Command, version.CheckerMixin):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        http = self.app.client_manager.placement
-        url = BASE_URL
-        params = {'uuid': parsed_args.uuid}
-        if parsed_args.resource_class is not None:
-            url = PER_CLASS_URL
-            params = {
-                'uuid': parsed_args.uuid,
-                'resource_class': parsed_args.resource_class,
-            }
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        http.request('DELETE', url.format(**params))
+        if parsed_args.resource_class is not None:
+            placement_client.delete_resource_provider_inventory(
+                parsed_args.resource_class,
+                resource_provider=parsed_args.uuid,
+                ignore_missing=False,
+            )
+        else:
+            if not sdk_utils.supports_microversion(placement_client, '1.5'):
+                msg = _(
+                    '--os-placement-api-version 1.5 or greater is required '
+                    'to delete all inventories for a resource provider. '
+                    'Specify --resource-class to delete a specific inventory.'
+                )
+                raise exceptions.CommandError(msg)
+            placement_client.delete_resource_provider_inventories(
+                parsed_args.uuid
+            )
 
 
 class ShowInventory(command.ShowOne):
@@ -365,24 +415,20 @@ class ShowInventory(command.ShowOne):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = PER_CLASS_URL.format(
-            uuid=parsed_args.uuid, resource_class=parsed_args.resource_class
+        rpi = placement_client.get_resource_provider_inventory(
+            parsed_args.resource_class,
+            resource_provider=parsed_args.uuid,
         )
-        resource = http.request('GET', url).json()
-
-        # TODO(stephenfin): We should just include this information in the
-        # above API. Alternatively, we should add an API to retrieve usage for
-        # a single resource class
-        url = USAGES_BASE_URL.format(uuid=parsed_args.uuid)
-        resources = http.request('GET', url).json()['usages']
-
-        resource['used'] = resources[parsed_args.resource_class]
+        rp_with_usages = placement_client.fetch_resource_provider_usages(
+            parsed_args.uuid
+        )
+        used = rp_with_usages.usages.get(parsed_args.resource_class, 0)
 
         fields = (*FIELDS, 'used')
-
-        return fields, utils.get_dict_properties(resource, fields)
+        data = (*tuple(getattr(rpi, f) for f in FIELDS), used)
+        return fields, data
 
 
 class ListInventory(command.Lister):
@@ -398,24 +444,22 @@ class ListInventory(command.Lister):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[tuple[str, ...], Iterable[tuple[Any, ...]]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = BASE_URL.format(uuid=parsed_args.uuid)
-        resources = http.request('GET', url).json()
-
-        inventories = [
-            dict(resource_class=k, **v)
-            for k, v in resources['inventories'].items()
-        ]
-
-        # TODO(stephenfin): We should just include this information in the
-        # above API
-        url = USAGES_BASE_URL.format(uuid=parsed_args.uuid)
-        resources = http.request('GET', url).json()['usages']
-
-        for inventory in inventories:
-            inventory['used'] = resources[inventory['resource_class']]
+        inventories = list(
+            placement_client.resource_provider_inventories(parsed_args.uuid)
+        )
+        rp_with_usages = placement_client.fetch_resource_provider_usages(
+            parsed_args.uuid
+        )
 
         fields = ('resource_class', *FIELDS, 'used')
-        rows = (utils.get_dict_properties(i, fields) for i in inventories)
+        rows = (
+            (
+                inv.resource_class,
+                *tuple(getattr(inv, f) for f in FIELDS),
+                rp_with_usages.usages.get(inv.resource_class, 0),
+            )
+            for inv in inventories
+        )
         return fields, rows
