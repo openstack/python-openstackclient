@@ -14,13 +14,34 @@ import argparse
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from openstack import utils as sdk_utils
 from osc_lib import exceptions
 from osc_lib import utils
 
 from openstackclient import command
-from openstackclient.placement import version
+from openstackclient.i18n import _
 
-BASE_URL = '/allocations'
+
+def _allocations_items(allocations: Any) -> Iterable[tuple[str, Any]]:
+    """Return (rp_uuid, alloc_info) pairs from an Allocation.allocations value.
+
+    At microversion 1.12+ the server returns a dict keyed by rp_uuid.
+    Before 1.12 it returns a list of ``{resource_provider: {uuid: ...,
+    generation: N, links: [...]}, resources: {...}}`` entries.
+    """
+    if isinstance(allocations, dict):
+        return allocations.items()
+    # pre-1.12 list format: resource_provider dict includes 'generation'
+    return [
+        (
+            entry['resource_provider']['uuid'],
+            {
+                'resources': entry['resources'],
+                'generation': entry['resource_provider'].get('generation'),
+            },
+        )
+        for entry in (allocations or [])
+    ]
 
 
 def parse_allocations(
@@ -52,7 +73,7 @@ def parse_allocations(
     return allocations
 
 
-class SetAllocation(command.Lister, version.CheckerMixin):
+class SetAllocation(command.Lister):
     """Replaces the set of resource allocation(s) for a given consumer.
 
     Note that this is a full replacement of the existing allocations. If you
@@ -101,7 +122,6 @@ class SetAllocation(command.Lister, version.CheckerMixin):
                 'This option is required starting from '
                 '``--os-placement-api-version 1.8``.'
             ),
-            required=self.compare_version(version.ge('1.8')),
         )
         parser.add_argument(
             '--user-id',
@@ -111,7 +131,6 @@ class SetAllocation(command.Lister, version.CheckerMixin):
                 'This option is required starting from '
                 '``--os-placement-api-version 1.8``.'
             ),
-            required=self.compare_version(version.ge('1.8')),
         )
         parser.add_argument(
             '--consumer-type',
@@ -121,65 +140,94 @@ class SetAllocation(command.Lister, version.CheckerMixin):
                 'This option is required starting from '
                 '``--os-placement-api-version 1.38``.'
             ),
-            required=self.compare_version(version.ge('1.38')),
         )
         return parser
 
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[tuple[str, ...], Iterable[tuple[Any, ...]]]:
-        http = self.app.client_manager.placement
-        url = BASE_URL + '/' + parsed_args.uuid
+        placement_client = self.app.client_manager.sdk_connection.placement
+
+        # Validate options that are required at certain microversions.
+        if sdk_utils.supports_microversion(placement_client, '1.8'):
+            if not parsed_args.project_id:
+                raise exceptions.CommandError(
+                    _(
+                        '--project-id is required for '
+                        '--os-placement-api-version 1.8 or greater'
+                    )
+                )
+            if not parsed_args.user_id:
+                raise exceptions.CommandError(
+                    _(
+                        '--user-id is required for '
+                        '--os-placement-api-version 1.8 or greater'
+                    )
+                )
+        if sdk_utils.supports_microversion(placement_client, '1.38'):
+            if not parsed_args.consumer_type:
+                raise exceptions.CommandError(
+                    _(
+                        '--consumer-type is required for '
+                        '--os-placement-api-version 1.38 or greater'
+                    )
+                )
 
         # Determine if we need to honor consumer generations.
-        supports_consumer_generation = self.compare_version(version.ge('1.28'))
+        supports_consumer_generation = sdk_utils.supports_microversion(
+            placement_client, '1.28'
+        )
+        consumer_generation = None
         if supports_consumer_generation:
-            # Get the existing consumer generation via GET.
-            payload = http.request('GET', url).json()
-            consumer_generation = payload.get('consumer_generation')
+            current_alloc = placement_client.get_allocation(parsed_args.uuid)
+            consumer_generation = current_alloc.consumer_generation
 
-        allocations: Any = parse_allocations(parsed_args.allocation)
-        if not allocations:
+        parsed_allocations: Any = parse_allocations(parsed_args.allocation)
+        if not parsed_allocations:
             raise exceptions.CommandError(
                 'At least one resource allocation must be specified'
             )
 
-        if self.compare_version(version.ge('1.12')):
-            allocations = {
-                rp: {'resources': resources}
-                for rp, resources in allocations.items()
+        attrs: dict[str, Any]
+        if sdk_utils.supports_microversion(placement_client, '1.12'):
+            attrs = {
+                'allocations': {
+                    rp: {'resources': resources}
+                    for rp, resources in parsed_allocations.items()
+                }
             }
         else:
-            allocations = [
-                {'resource_provider': {'uuid': rp}, 'resources': resources}
-                for rp, resources in allocations.items()
-            ]
+            attrs = {
+                'allocations': [
+                    {'resource_provider': {'uuid': rp}, 'resources': resources}
+                    for rp, resources in parsed_allocations.items()
+                ]
+            }
 
-        payload = {'allocations': allocations}
-        # Include consumer_generation for 1.28+. Note that if this is the
-        # first set of allocations the consumer_generation will be None.
         if supports_consumer_generation:
-            payload['consumer_generation'] = consumer_generation
-        if self.compare_version(version.ge('1.8')):
-            payload['project_id'] = parsed_args.project_id
-            payload['user_id'] = parsed_args.user_id
+            attrs['consumer_generation'] = consumer_generation
+        if sdk_utils.supports_microversion(placement_client, '1.8'):
+            attrs['project_id'] = parsed_args.project_id
+            attrs['user_id'] = parsed_args.user_id
         elif parsed_args.project_id or parsed_args.user_id:
             self.log.warning(
                 '--project-id and --user-id options do not '
                 'affect allocation for '
                 '--os-placement-api-version less than 1.8'
             )
-        if self.compare_version(version.ge('1.38')):
-            payload['consumer_type'] = parsed_args.consumer_type
+        if sdk_utils.supports_microversion(placement_client, '1.38'):
+            attrs['consumer_type'] = parsed_args.consumer_type
         elif parsed_args.consumer_type:
             self.log.warning(
                 '--consumer-type option does not affect '
                 'allocation for --os-placement-api-version less '
                 'than 1.38'
             )
-        http.request('PUT', url, json=payload)
-        resp = http.request('GET', url).json()
-        per_provider = resp['allocations'].items()
+
+        placement_client.update_allocation(parsed_args.uuid, **attrs)
+        alloc = placement_client.get_allocation(parsed_args.uuid)
+
+        per_provider = _allocations_items(alloc.allocations)
         props = {}
 
         fields: tuple[str, ...] = (
@@ -187,13 +235,13 @@ class SetAllocation(command.Lister, version.CheckerMixin):
             'generation',
             'resources',
         )
-        if self.compare_version(version.ge('1.12')):
+        if sdk_utils.supports_microversion(placement_client, '1.12'):
             fields += ('project_id', 'user_id')
-            props['project_id'] = resp['project_id']
-            props['user_id'] = resp['user_id']
-        if self.compare_version(version.ge('1.38')):
+            props['project_id'] = alloc.project_id
+            props['user_id'] = alloc.user_id
+        if sdk_utils.supports_microversion(placement_client, '1.38'):
             fields += ('consumer_type',)
-            props['consumer_type'] = resp['consumer_type']
+            props['consumer_type'] = alloc.consumer_type
 
         allocs = [
             dict(resource_provider=k, **props, **v) for k, v in per_provider
@@ -202,7 +250,7 @@ class SetAllocation(command.Lister, version.CheckerMixin):
         return fields, rows
 
 
-class UnsetAllocation(command.Lister, version.CheckerMixin):
+class UnsetAllocation(command.Lister):
     """Removes one or more sets of provider allocations for a consumer.
 
     Note that omitting both the ``--provider`` and the ``--resource-class``
@@ -266,16 +314,21 @@ class UnsetAllocation(command.Lister, version.CheckerMixin):
     # do not want to add --project-id and --user-id options to this command
     # like in the set command. If someone needs to use an older microversion or
     # change the user/project they can use the set command.
-    @version.check(version.ge('1.12'))
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[tuple[str, ...], Iterable[tuple[Any, ...]]]:
-        http = self.app.client_manager.placement
-        url = BASE_URL + '/' + parsed_args.uuid
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        # Get the current allocations.
-        payload = http.request('GET', url).json()
-        allocations = payload['allocations']
+        if not sdk_utils.supports_microversion(placement_client, '1.12'):
+            raise exceptions.CommandError(
+                _(
+                    '--os-placement-api-version 1.12 or greater is required '
+                    "to support the 'allocation unset' command"
+                )
+            )
+
+        alloc = placement_client.get_allocation(parsed_args.uuid)
+        allocations = alloc.allocations
 
         if parsed_args.resource_class:
             # Remove the given resource class. Do not error out if the
@@ -305,20 +358,32 @@ class UnsetAllocation(command.Lister, version.CheckerMixin):
                 # providers.
                 allocations = {}
 
-        supports_consumer_generation = self.compare_version(version.ge('1.28'))
+        supports_consumer_generation = sdk_utils.supports_microversion(
+            placement_client, '1.28'
+        )
         # 1.28+ allows PUTing an empty allocations dict as long as a
         # consumer_generation is specified.
         if allocations or supports_consumer_generation:
-            payload['allocations'] = allocations
-            http.request('PUT', url, json=payload)
+            attrs: dict[str, Any] = {
+                'allocations': allocations,
+                'project_id': alloc.project_id,
+                'user_id': alloc.user_id,
+            }
+            if supports_consumer_generation:
+                attrs['consumer_generation'] = alloc.consumer_generation
+            if sdk_utils.supports_microversion(placement_client, '1.38'):
+                attrs['consumer_type'] = alloc.consumer_type
+            placement_client.update_allocation(parsed_args.uuid, **attrs)
         else:
             # The user must have removed all of the allocations so just DELETE
             # the allocations since we cannot PUT with an empty allocations
             # dict before 1.28.
-            http.request('DELETE', url)
+            placement_client.delete_allocation(
+                parsed_args.uuid, ignore_missing=False
+            )
 
-        resp = http.request('GET', url).json()
-        per_provider = resp['allocations'].items()
+        result_alloc = placement_client.get_allocation(parsed_args.uuid)
+        per_provider = _allocations_items(result_alloc.allocations)
         props = {}
 
         fields: tuple[str, ...] = (
@@ -328,13 +393,13 @@ class UnsetAllocation(command.Lister, version.CheckerMixin):
             'project_id',
             'user_id',
         )
-        if self.compare_version(version.ge('1.38')):
+        if sdk_utils.supports_microversion(placement_client, '1.38'):
             fields += ('consumer_type',)
-            props['consumer_type'] = resp.get('consumer_type')
+            props['consumer_type'] = result_alloc.consumer_type
         allocs = [
             dict(
-                project_id=resp['project_id'],
-                user_id=resp['user_id'],
+                project_id=result_alloc.project_id,
+                user_id=result_alloc.user_id,
                 resource_provider=k,
                 **props,
                 **v,
@@ -345,7 +410,7 @@ class UnsetAllocation(command.Lister, version.CheckerMixin):
         return fields, rows
 
 
-class ShowAllocation(command.Lister, version.CheckerMixin):
+class ShowAllocation(command.Lister):
     """Show resource allocations for a given consumer.
 
     Starting with ``--os-placement-api-version 1.12`` the API response contains
@@ -366,11 +431,10 @@ class ShowAllocation(command.Lister, version.CheckerMixin):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = BASE_URL + '/' + parsed_args.uuid
-        resp = http.request('GET', url).json()
-        per_provider = resp['allocations'].items()
+        alloc = placement_client.get_allocation(parsed_args.uuid)
+        per_provider = _allocations_items(alloc.allocations)
         props = {}
 
         fields: tuple[str, ...] = (
@@ -378,13 +442,13 @@ class ShowAllocation(command.Lister, version.CheckerMixin):
             'generation',
             'resources',
         )
-        if self.compare_version(version.ge('1.12')):
+        if sdk_utils.supports_microversion(placement_client, '1.12'):
             fields += ('project_id', 'user_id')
-            props['project_id'] = resp.get('project_id')
-            props['user_id'] = resp.get('user_id')
-        if self.compare_version(version.ge('1.38')):
+            props['project_id'] = alloc.project_id
+            props['user_id'] = alloc.user_id
+        if sdk_utils.supports_microversion(placement_client, '1.38'):
             fields += ('consumer_type',)
-            props['consumer_type'] = resp.get('consumer_type')
+            props['consumer_type'] = alloc.consumer_type
 
         allocs = [
             dict(resource_provider=k, **props, **v) for k, v in per_provider
@@ -405,7 +469,7 @@ class DeleteAllocation(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        http = self.app.client_manager.placement
-
-        url = BASE_URL + '/' + parsed_args.uuid
-        http.request('DELETE', url)
+        placement_client = self.app.client_manager.sdk_connection.placement
+        placement_client.delete_allocation(
+            parsed_args.uuid, ignore_missing=False
+        )

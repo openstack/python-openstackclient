@@ -385,7 +385,7 @@ class TestAllocationUnsetOldVersion(base.BaseTestCase):
         consumer_uuid = str(uuid.uuid4())
         self.assertRaisesRegex(
             exceptions.CommandFailed,
-            'requires at least version 1.12',
+            '--os-placement-api-version',
             self.resource_allocation_unset,
             consumer_uuid,
         )
