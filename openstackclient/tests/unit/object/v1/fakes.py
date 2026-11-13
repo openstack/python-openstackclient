@@ -14,6 +14,8 @@
 
 from unittest import mock
 
+from openstack.object_store import v1 as object_store_v1
+
 from openstackclient.api import object_store_v1 as object_store
 from openstackclient.tests.unit import utils
 
@@ -87,6 +89,12 @@ class FakeClientMixin:
             spec=object_store.APIv1
         )
         self.object_store_client = self.app.client_manager.object_store
+        self.app.client_manager.sdk_connection.object_store = mock.Mock(
+            spec=object_store_v1.Proxy
+        )
+        self.object_store_sdk_client = (
+            self.app.client_manager.sdk_connection.object_store
+        )
 
 
 class TestObjectV1(FakeClientMixin, utils.TestCommand): ...

@@ -15,6 +15,9 @@
 
 import copy
 
+from openstack.object_store.v1 import container as _container
+from osc_lib.cli import format_columns
+
 from openstackclient.object.v1 import container
 from openstackclient.tests.unit.object.v1 import fakes as object_fakes
 
@@ -311,37 +314,313 @@ class TestContainerList(object_fakes.TestObjectV1):
 class TestContainerShow(object_fakes.TestObjectV1):
     def setUp(self):
         super().setUp()
-
-        # Get the command object to test
         self.cmd = container.ShowContainer(self.app, None)
+        self.object_store_sdk_client.get_endpoint.return_value = (
+            object_fakes.ENDPOINT
+        )
+        self.resource = _container.Container(
+            name=object_fakes.container_name,
+            bytes_used=1024,
+            object_count=2,
+            storage_policy='Policy-0',
+        )
+        self.resource.metadata = {}
+        self.object_store_sdk_client.get_container_metadata.return_value = (
+            self.resource
+        )
 
     def test_container_show(self):
-        self.object_store_client.container_show.return_value = copy.deepcopy(
-            object_fakes.CONTAINER
+        parsed_args = self.check_parser(
+            self.cmd,
+            [object_fakes.container_name],
+            [('container', object_fakes.container_name)],
         )
-
-        arglist = [
-            object_fakes.container_name,
-        ]
-        verifylist = [
-            ('container', object_fakes.container_name),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # In base command class ShowOne in cliff, abstract method take_action()
-        # returns a two-part tuple with a tuple of column names and a tuple of
-        # data to be shown.
         columns, data = self.cmd.take_action(parsed_args)
-
-        self.object_store_client.container_show.assert_called_with(
-            container=object_fakes.container_name,
+        self.object_store_sdk_client.get_container_metadata.assert_called_once_with(
+            object_fakes.container_name
+        )
+        self.assertEqual(
+            (
+                'account',
+                'bytes_used',
+                'container',
+                'object_count',
+                'storage_policy',
+            ),
+            columns,
+        )
+        self.assertEqual(
+            (
+                object_fakes.ACCOUNT_ID,
+                1024,
+                object_fakes.container_name,
+                2,
+                'Policy-0',
+            ),
+            data,
         )
 
-        collist = ('bytes', 'count', 'name')
-        self.assertEqual(collist, columns)
-        datalist = (
-            object_fakes.container_bytes,
-            object_fakes.container_count,
+    def test_container_show_metadata(self):
+        self.resource.metadata = {'first': 'one'}
+        self.resource.read_ACL = '.r:*'
+        self.resource.write_ACL = 'project:user'
+        self.resource.sync_to = 'https://example.com/container'
+        self.resource.sync_key = 'sync-key'
+        parsed_args = self.check_parser(
+            self.cmd, [object_fakes.container_name], []
+        )
+        columns, data = self.cmd.take_action(parsed_args)
+        self.assertEqual(
+            (
+                'account',
+                'bytes_used',
+                'container',
+                'object_count',
+                'properties',
+                'read_acl',
+                'storage_policy',
+                'sync_key',
+                'sync_to',
+                'write_acl',
+            ),
+            columns,
+        )
+        self.assertItemEqual(
+            (
+                object_fakes.ACCOUNT_ID,
+                1024,
+                object_fakes.container_name,
+                2,
+                format_columns.DictColumn({'first': 'one'}),
+                '.r:*',
+                'Policy-0',
+                'sync-key',
+                'https://example.com/container',
+                'project:user',
+            ),
+            data,
+        )
+
+    def test_container_show_empty_acl(self):
+        self.resource.read_ACL = ''
+        parsed_args = self.check_parser(
+            self.cmd, [object_fakes.container_name], []
+        )
+        columns, data = self.cmd.take_action(parsed_args)
+        self.assertEqual('', dict(zip(columns, data))['read_acl'])
+
+    def test_container_show_counters(self):
+        for count in (
+            0,
+            None,
+        ):
+            with self.subTest(count=count):
+                self.object_store_sdk_client.reset_mock()
+                self.resource.bytes_used = count
+                self.resource.object_count = count
+                parsed_args = self.check_parser(
+                    self.cmd, [object_fakes.container_name], []
+                )
+                columns, data = self.cmd.take_action(parsed_args)
+                result = dict(zip(columns, data))
+                self.assertEqual(count, result['bytes_used'])
+                self.assertEqual(count, result['object_count'])
+
+
+class TestContainerSet(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = container.SetContainer(self.app, None)
+
+    def test_container_set(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                '--property',
+                'first=one',
+                '--property',
+                'second=two',
+            ],
+            [('property', {'first': 'one', 'second': 'two'})],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.set_container_metadata.assert_called_once_with(
             object_fakes.container_name,
+            refresh=False,
+            **{
+                'X-Container-Meta-first': 'one',
+                'X-Container-Meta-second': 'two',
+            },
         )
-        self.assertEqual(datalist, data)
+
+    def test_container_set_system_named_properties(self):
+        properties = {
+            'read_ACL': '.r:*',
+            'sync_key': 'value',
+            'content-type': 'value',
+            'refresh': 'value',
+            'container': 'value',
+            'X-Container-Meta-prefixed': 'value',
+        }
+        args = [object_fakes.container_name]
+        for key, value in properties.items():
+            args.extend(['--property', f'{key}={value}'])
+        parsed_args = self.check_parser(self.cmd, args, [])
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.set_container_metadata.assert_called_once_with(
+            object_fakes.container_name,
+            refresh=False,
+            **{
+                'X-Container-Meta-' + key: value
+                for key, value in properties.items()
+            },
+        )
+
+    def test_container_set_non_ascii(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                '--property',
+                'first=one',
+                '--property',
+                'key=café',
+                '--property',
+                'café=value',
+            ],
+            [],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.set_container_metadata.assert_called_once_with(
+            object_fakes.container_name,
+            refresh=False,
+            **{'X-Container-Meta-first': 'one'},
+        )
+        self.assertIn(
+            'Cannot set property key to non-ascii value', self.log.output
+        )
+        self.assertIn(
+            'Cannot set property café to non-ascii value', self.log.output
+        )
+
+    def test_container_set_only_non_ascii(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [object_fakes.container_name, '--property', 'key=café'],
+            [],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.set_container_metadata.assert_not_called()
+
+    def test_container_set_no_property(self):
+        parsed_args = self.check_parser(
+            self.cmd, [object_fakes.container_name], []
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.set_container_metadata.assert_not_called()
+        self.object_store_sdk_client.delete_container_metadata.assert_not_called()
+
+    def test_container_set_acl(self):
+        for read_acl, write_acl in (('.r:*', 'project:user'), ('', '')):
+            with self.subTest(read_acl=read_acl, write_acl=write_acl):
+                self.object_store_sdk_client.reset_mock()
+                parsed_args = self.check_parser(
+                    self.cmd,
+                    [
+                        'container',
+                        '--read-acl',
+                        read_acl,
+                        '--write-acl',
+                        write_acl,
+                        '--property',
+                        'read_ACL=custom',
+                        '--property',
+                        'write_ACL=custom',
+                    ],
+                    [],
+                )
+                self.assertIsNone(self.cmd.take_action(parsed_args))
+                setter = self.object_store_sdk_client.set_container_metadata
+                setter.assert_called_once_with(
+                    'container',
+                    refresh=False,
+                    read_ACL=read_acl,
+                    write_ACL=write_acl,
+                    **{
+                        'X-Container-Meta-read_ACL': 'custom',
+                        'X-Container-Meta-write_ACL': 'custom',
+                    },
+                )
+                metadata = setter.call_args.kwargs.copy()
+                metadata.pop('refresh')
+                self.assertEqual(
+                    {
+                        'x-container-read': read_acl,
+                        'x-container-write': write_acl,
+                        'X-Container-Meta-read_ACL': 'custom',
+                        'X-Container-Meta-write_ACL': 'custom',
+                    },
+                    _container.Container()._calculate_headers(metadata),
+                )
+
+
+class TestContainerUnset(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = container.UnsetContainer(self.app, None)
+
+    def test_container_unset(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                '--property',
+                'first',
+                '--property',
+                'read_ACL',
+                '--property',
+                'sync_key',
+            ],
+            [('property', ['first', 'read_ACL', 'sync_key'])],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.delete_container_metadata.assert_called_once_with(
+            object_fakes.container_name,
+            [
+                'X-Container-Meta-first',
+                'X-Container-Meta-read_ACL',
+                'X-Container-Meta-sync_key',
+            ],
+        )
+
+    def test_container_unset_no_property(self):
+        parsed_args = self.check_parser(
+            self.cmd, [object_fakes.container_name], []
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.set_container_metadata.assert_not_called()
+        self.object_store_sdk_client.delete_container_metadata.assert_not_called()
+
+    def test_container_unset_acl(self):
+        for option, attr, header in (
+            ('--read-acl', 'read_ACL', 'x-container-read'),
+            ('--write-acl', 'write_ACL', 'x-container-write'),
+        ):
+            with self.subTest(option=option):
+                self.object_store_sdk_client.reset_mock()
+                parsed_args = self.check_parser(
+                    self.cmd, ['container', option], []
+                )
+                self.assertIsNone(self.cmd.take_action(parsed_args))
+                setter = self.object_store_sdk_client.set_container_metadata
+                setter.assert_called_once_with(
+                    'container', refresh=False, **{attr: ''}
+                )
+                metadata = setter.call_args.kwargs.copy()
+                metadata.pop('refresh')
+                self.assertEqual(
+                    {header: ''},
+                    _container.Container()._calculate_headers(metadata),
+                )
+                self.object_store_sdk_client.delete_container_metadata.assert_not_called()

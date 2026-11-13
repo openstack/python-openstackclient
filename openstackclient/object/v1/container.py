@@ -20,6 +20,7 @@ import logging
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from openstack.object_store.v1 import container as _container
 from osc_lib.cli import format_columns
 from osc_lib.cli import parseractions
 from osc_lib import utils
@@ -27,8 +28,48 @@ from osc_lib import utils
 from openstackclient import command
 from openstackclient.common import pagination
 from openstackclient.i18n import _
+from openstackclient.object import common
 
 LOG = logging.getLogger(__name__)
+
+
+def _format_container(
+    container: _container.Container,
+    account_id: str,
+) -> tuple[
+    tuple[str, ...], tuple[str | int | format_columns.DictColumn | None, ...]
+]:
+    column_map = {
+        'bytes_used': 'bytes_used',
+        'name': 'container',
+        'object_count': 'object_count',
+        'storage_policy': 'storage_policy',
+    }
+    for attr, header in (
+        ('read_ACL', 'read_acl'),
+        ('write_ACL', 'write_acl'),
+        ('sync_to', 'sync_to'),
+        ('sync_key', 'sync_key'),
+    ):
+        if getattr(container, attr) is not None:
+            column_map[attr] = header
+    if container.metadata:
+        column_map['metadata'] = 'properties'
+    column_headers, columns = zip(
+        *sorted((header, attr) for attr, header in column_map.items())
+    )
+    return (
+        ('account', *column_headers),
+        (
+            account_id,
+            *utils.get_item_properties(
+                container,
+                columns,
+                mixed_case_fields=['read_ACL', 'write_ACL'],
+                formatters={'metadata': format_columns.DictColumn},
+            ),
+        ),
+    )
 
 
 class CreateContainer(command.Lister):
@@ -249,12 +290,22 @@ class SetContainer(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.container_set(
-            parsed_args.container,
-            properties=parsed_args.property,
-            read_acl=parsed_args.read_acl,
-            write_acl=parsed_args.write_acl,
-        )
+        client = self.app.client_manager.sdk_connection.object_store
+        properties = {}
+        for key, value in (parsed_args.property or {}).items():
+            if not utils.is_ascii(key) or not utils.is_ascii(value):
+                LOG.error('Cannot set property %s to non-ascii value', key)
+                continue
+            # --property always sets custom metadata, never system headers.
+            properties['X-Container-Meta-' + key] = value
+        if parsed_args.read_acl is not None:
+            properties['read_ACL'] = parsed_args.read_acl
+        if parsed_args.write_acl is not None:
+            properties['write_ACL'] = parsed_args.write_acl
+        if properties:
+            client.set_container_metadata(
+                parsed_args.container, refresh=False, **properties
+            )
 
 
 class ShowContainer(command.ShowOne):
@@ -272,14 +323,9 @@ class ShowContainer(command.ShowOne):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        data = self.app.client_manager.object_store.container_show(
-            container=parsed_args.container,
-        )
-        if 'properties' in data:
-            data['properties'] = format_columns.DictColumn(data['properties'])
-
-        col_headers, col_data = zip(*sorted(data.items()))
-        return col_headers, col_data
+        client = self.app.client_manager.sdk_connection.object_store
+        container = client.get_container_metadata(parsed_args.container)
+        return _format_container(container, common.get_account_id(client))
 
 
 class UnsetContainer(command.Command):
@@ -317,9 +363,18 @@ class UnsetContainer(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.container_unset(
-            parsed_args.container,
-            properties=parsed_args.property,
-            read_acl=parsed_args.read_acl,
-            write_acl=parsed_args.write_acl,
-        )
+        client = self.app.client_manager.sdk_connection.object_store
+        if parsed_args.property:
+            client.delete_container_metadata(
+                parsed_args.container,
+                ['X-Container-Meta-' + key for key in parsed_args.property],
+            )
+        properties = {}
+        if parsed_args.read_acl:
+            properties['read_ACL'] = ''
+        if parsed_args.write_acl:
+            properties['write_ACL'] = ''
+        if properties:
+            client.set_container_metadata(
+                parsed_args.container, refresh=False, **properties
+            )

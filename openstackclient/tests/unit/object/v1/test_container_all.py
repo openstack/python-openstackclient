@@ -14,6 +14,7 @@
 import copy
 
 from keystoneauth1 import session
+from openstack import connection
 from requests_mock.contrib import fixture
 
 from openstackclient.api import object_store_v1 as object_store
@@ -30,6 +31,14 @@ class TestContainerAll(object_fakes.TestObjectV1):
         self.app.client_manager.object_store = object_store.APIv1(
             session=session.Session(),
             endpoint=object_fakes.ENDPOINT,
+        )
+        # Commands using sdk_connection.object_store need a real SDK
+        # connection so requests_mock exercises their HTTP requests rather
+        # than mocking proxy methods.
+        self.app.client_manager.sdk_connection = connection.Connection(
+            auth_type='none',
+            object_store_endpoint_override=object_fakes.ENDPOINT,
+            object_store_api_version='1',
         )
 
 
@@ -228,66 +237,6 @@ class TestContainerCreate(TestContainerAll):
         self.assertEqual(datalist, list(data))
 
 
-class TestContainerSet(TestContainerAll):
-    def setUp(self):
-        super().setUp()
-
-        # Get the command object to test
-        self.cmd = container_cmds.SetContainer(self.app, None)
-
-    def test_object_set_container(self):
-        self.requests_mock.register_uri(
-            'POST',
-            object_fakes.ENDPOINT + '/ernie',
-            status_code=204,
-            headers={'x-object-meta-key': 'value'},
-        )
-
-        arglist = [
-            'ernie',
-            '--property',
-            'key=value',
-        ]
-        verifylist = [
-            ('container', 'ernie'),
-            ('property', {'key': 'value'}),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Command.take_action() returns None
-        ret = self.cmd.take_action(parsed_args)
-        self.assertIsNone(ret)
-
-    def test_object_set_container_acl(self):
-        self.requests_mock.register_uri(
-            'POST',
-            object_fakes.ENDPOINT + '/ernie',
-            status_code=204,
-            headers={
-                'x-container-read': '.r:*,.rlistings',
-                'x-container-write': '.r:*',
-            },
-        )
-
-        arglist = [
-            'ernie',
-            '--read-acl',
-            '.r:*,.rlistings',
-            '--write-acl',
-            '.r:*',
-        ]
-        verifylist = [
-            ('container', 'ernie'),
-            ('read_acl', '.r:*,.rlistings'),
-            ('write_acl', '.r:*'),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Command.take_action() returns None
-        ret = self.cmd.take_action(parsed_args)
-        self.assertIsNone(ret)
-
-
 class TestContainerDelete(TestContainerAll):
     def setUp(self):
         super().setUp()
@@ -461,152 +410,3 @@ class TestContainerSave(TestContainerAll):
 #         # Command.take_action() returns None
 #         ret = self.cmd.take_action(parsed_args)
 #         self.assertIsNone(ret)
-
-
-class TestContainerShow(TestContainerAll):
-    def setUp(self):
-        super().setUp()
-
-        # Get the command object to test
-        self.cmd = container_cmds.ShowContainer(self.app, None)
-
-    def test_object_show_container(self):
-        headers = {
-            'x-container-object-count': '42',
-            'x-container-bytes-used': '123',
-            'x-container-read': 'qaz',
-            'x-container-write': 'wsx',
-            'x-container-sync-to': 'edc',
-            'x-container-sync-key': 'rfv',
-            'x-storage-policy': 'o1--sr-r3',
-        }
-        self.requests_mock.register_uri(
-            'HEAD',
-            object_fakes.ENDPOINT + '/ernie',
-            headers=headers,
-            status_code=200,
-        )
-
-        arglist = [
-            'ernie',
-        ]
-        verifylist = [
-            (
-                'container',
-                'ernie',
-            )
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # In base command class ShowOne in cliff, abstract method take_action()
-        # returns a two-part tuple with a tuple of column names and a tuple of
-        # data to be shown.
-        columns, data = self.cmd.take_action(parsed_args)
-
-        collist = (
-            'account',
-            'bytes_used',
-            'container',
-            'object_count',
-            'read_acl',
-            'storage_policy',
-            'sync_key',
-            'sync_to',
-            'write_acl',
-        )
-        self.assertEqual(collist, columns)
-        datalist = [
-            object_fakes.ACCOUNT_ID,
-            '123',
-            'ernie',
-            '42',
-            'qaz',
-            'o1--sr-r3',
-            'rfv',
-            'edc',
-            'wsx',
-        ]
-        self.assertEqual(datalist, list(data))
-
-
-class TestContainerUnet(TestContainerAll):
-    def setUp(self):
-        super().setUp()
-
-        # Get the command object to test
-        self.cmd = container_cmds.UnsetContainer(self.app, None)
-
-    def test_object_unset_container(self):
-        self.requests_mock.register_uri(
-            'POST',
-            object_fakes.ENDPOINT + '/ernie',
-            status_code=204,
-            headers={'x-remove-object-meta-key': 'x'},
-        )
-
-        arglist = [
-            'ernie',
-            '--property',
-            'key',
-        ]
-        verifylist = [
-            ('container', 'ernie'),
-            ('property', ['key']),
-            ('read_acl', False),
-            ('write_acl', False),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Command.take_action() returns None
-        ret = self.cmd.take_action(parsed_args)
-        self.assertIsNone(ret)
-
-    def test_object_unset_container_read_acl(self):
-        self.requests_mock.register_uri(
-            'POST',
-            object_fakes.ENDPOINT + '/ernie',
-            status_code=204,
-            headers={
-                'x-remove-container-read': 'x',
-            },
-        )
-
-        arglist = [
-            'ernie',
-            '--read-acl',
-        ]
-        verifylist = [
-            ('container', 'ernie'),
-            ('read_acl', True),
-            ('write_acl', False),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Command.take_action() returns None
-        ret = self.cmd.take_action(parsed_args)
-        self.assertIsNone(ret)
-
-    def test_object_unset_container_write_acl(self):
-        self.requests_mock.register_uri(
-            'POST',
-            object_fakes.ENDPOINT + '/ernie',
-            status_code=204,
-            headers={
-                'x-remove-container-write': 'x',
-            },
-        )
-
-        arglist = [
-            'ernie',
-            '--write-acl',
-        ]
-        verifylist = [
-            ('container', 'ernie'),
-            ('read_acl', False),
-            ('write_acl', True),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Command.take_action() returns None
-        ret = self.cmd.take_action(parsed_args)
-        self.assertIsNone(ret)

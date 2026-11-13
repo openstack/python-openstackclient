@@ -1,0 +1,20 @@
+---
+upgrade:
+  - |
+    The following object storage-related commands have been migrated to SDK:
+
+    * ``object store account *``
+    * ``object store container *``
+  - |
+    The ``object store container show`` command now lower cases keys in the
+    ``properties`` column.
+  - |
+    The ``object store container set`` command now accepts empty strings for
+    ``--read-acl`` and ``--write-acl`` to clear the corresponding ACL. Previously,
+    empty strings were ignored. Omitting either option continues to leave the
+    corresponding ACL unchanged.
+fixes:
+  - |
+    The ``object store container unset`` command now correctly clears container
+    ACLs when ``--read-acl`` or ``--write-acl`` is specified. Previously, these
+    options sent incorrect headers and did not clear the ACLs.

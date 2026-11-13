@@ -156,30 +156,6 @@ class TestContainer(TestObjectAPIv1):
         )
         self.assertEqual(LIST_CONTAINER_RESP, ret)
 
-    def test_container_show(self):
-        headers = {
-            'X-Container-Meta-Owner': FAKE_ACCOUNT,
-            'x-container-object-count': '1',
-            'x-container-bytes-used': '577',
-            'x-storage-policy': 'o1--sr-r3',
-        }
-        resp = {
-            'account': FAKE_ACCOUNT,
-            'container': 'qaz',
-            'object_count': '1',
-            'bytes_used': '577',
-            'storage_policy': 'o1--sr-r3',
-            'properties': {'Owner': FAKE_ACCOUNT},
-        }
-        self.requests_mock.register_uri(
-            'HEAD',
-            FAKE_URL + '/qaz',
-            headers=headers,
-            status_code=204,
-        )
-        ret = self.api.container_show(container='qaz')
-        self.assertEqual(resp, ret)
-
 
 class TestObject(TestObjectAPIv1):
     def setUp(self):
