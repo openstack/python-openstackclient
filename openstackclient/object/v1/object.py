@@ -20,6 +20,7 @@ import logging
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from openstack.object_store.v1 import obj as _obj
 from osc_lib.cli import format_columns
 from osc_lib.cli import parseractions
 from osc_lib import exceptions
@@ -28,9 +29,47 @@ from osc_lib import utils
 from openstackclient import command
 from openstackclient.common import pagination
 from openstackclient.i18n import _
+from openstackclient.object import common
 
 
 LOG = logging.getLogger(__name__)
+
+
+def _format_object(
+    obj: _obj.Object,
+    account_id: str,
+) -> tuple[
+    tuple[str, ...], tuple[str | int | format_columns.DictColumn | None, ...]
+]:
+    column_map = {
+        'container': 'container',
+        'content_type': 'content-type',
+        'id': 'object',
+    }
+    for attr, header in (
+        ('content_length', 'content-length'),
+        ('last_modified_at', 'last-modified'),
+        ('etag', 'etag'),
+        ('manifest', 'x-object-manifest'),
+    ):
+        if getattr(obj, attr) is not None:
+            column_map[attr] = header
+    if obj.metadata:
+        column_map['metadata'] = 'properties'
+    column_headers, columns = zip(
+        *sorted((header, attr) for attr, header in column_map.items())
+    )
+    return (
+        ('account', *column_headers),
+        (
+            account_id,
+            *utils.get_item_properties(
+                obj,
+                columns,
+                formatters={'metadata': format_columns.DictColumn},
+            ),
+        ),
+    )
 
 
 class CreateObject(command.Lister):
@@ -294,15 +333,11 @@ class ShowObject(command.ShowOne):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        data = self.app.client_manager.object_store.object_show(
-            container=parsed_args.container,
-            object=parsed_args.object,
+        client = self.app.client_manager.sdk_connection.object_store
+        obj = client.get_object_metadata(
+            parsed_args.object, container=parsed_args.container
         )
-        if 'properties' in data:
-            data['properties'] = format_columns.DictColumn(data['properties'])
-
-        col_headers, col_data = zip(*sorted(data.items()))
-        return col_headers, col_data
+        return _format_object(obj, common.get_account_id(client))
 
 
 class UnsetObject(command.Command):

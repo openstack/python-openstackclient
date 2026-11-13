@@ -3,11 +3,12 @@ upgrade:
   - |
     The following object storage-related commands have been migrated to SDK:
 
+    * ``object show``
     * ``object store account *``
     * ``object store container *``
   - |
-    The ``object store container show`` command now lower cases keys in the
-    ``properties`` column.
+    The ``object store container show`` and ``object show`` commands now lower
+    case keys in the ``properties`` column.
   - |
     The ``object store container set`` command now accepts empty strings for
     ``--read-acl`` and ``--write-acl`` to clear the corresponding ACL. Previously,

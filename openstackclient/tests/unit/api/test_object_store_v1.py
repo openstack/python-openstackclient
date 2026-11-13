@@ -288,36 +288,3 @@ class TestObject(TestObjectAPIv1):
     #             }
     #         )
     #         self.assertEqual(resp, data)
-
-    def test_object_show(self):
-        headers = {
-            'content-type': 'text/alpha',
-            'content-length': '577',
-            'last-modified': '20130101',
-            'etag': 'qaz',
-            'x-container-meta-owner': FAKE_ACCOUNT,
-            'x-object-meta-wife': 'Wilma',
-            'x-object-meta-Husband': 'fred',
-            'x-tra-header': 'yabba-dabba-do',
-        }
-        resp = {
-            'account': FAKE_ACCOUNT,
-            'container': 'qaz',
-            'object': FAKE_OBJECT,
-            'content-type': 'text/alpha',
-            'content-length': '577',
-            'last-modified': '20130101',
-            'etag': 'qaz',
-            'properties': {'wife': 'Wilma', 'Husband': 'fred'},
-        }
-        self.requests_mock.register_uri(
-            'HEAD',
-            FAKE_URL + '/qaz/' + FAKE_OBJECT,
-            headers=headers,
-            status_code=204,
-        )
-        ret = self.api.object_show(
-            container='qaz',
-            object=FAKE_OBJECT,
-        )
-        self.assertEqual(resp, ret)

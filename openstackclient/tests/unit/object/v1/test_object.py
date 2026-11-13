@@ -15,6 +15,9 @@
 
 import copy
 
+from openstack.object_store.v1 import obj as _obj
+from osc_lib.cli import format_columns
+
 from openstackclient.object.v1 import object as obj
 from openstackclient.tests.unit.object.v1 import fakes as object_fakes
 
@@ -286,42 +289,113 @@ class TestObjectList(object_fakes.TestObjectV1):
 class TestObjectShow(object_fakes.TestObjectV1):
     def setUp(self):
         super().setUp()
-
-        # Get the command object to test
         self.cmd = obj.ShowObject(self.app, None)
+        self.object_store_sdk_client.get_endpoint.return_value = (
+            object_fakes.ENDPOINT
+        )
+        self.resource = _obj.Object(
+            id=object_fakes.object_name_1,
+            container=object_fakes.container_name,
+            content_type='text/plain',
+        )
+        self.resource.metadata = {}
+        self.object_store_sdk_client.get_object_metadata.return_value = (
+            self.resource
+        )
 
     def test_object_show(self):
-        self.object_store_client.object_show.return_value = copy.deepcopy(
-            object_fakes.OBJECT
+        parsed_args = self.check_parser(
+            self.cmd,
+            [object_fakes.container_name, object_fakes.object_name_1],
+            [
+                ('container', object_fakes.container_name),
+                ('object', object_fakes.object_name_1),
+            ],
         )
-
-        arglist = [
-            object_fakes.container_name,
-            object_fakes.object_name_1,
-        ]
-        verifylist = [
-            ('container', object_fakes.container_name),
-            ('object', object_fakes.object_name_1),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # In base command class ShowOne in cliff, abstract method take_action()
-        # returns a two-part tuple with a tuple of column names and a tuple of
-        # data to be shown.
         columns, data = self.cmd.take_action(parsed_args)
-
-        self.object_store_client.object_show.assert_called_with(
-            container=object_fakes.container_name,
-            object=object_fakes.object_name_1,
+        self.object_store_sdk_client.get_object_metadata.assert_called_once_with(
+            object_fakes.object_name_1, container=object_fakes.container_name
+        )
+        self.assertEqual(
+            ('account', 'container', 'content-type', 'object'), columns
+        )
+        self.assertEqual(
+            (
+                object_fakes.ACCOUNT_ID,
+                object_fakes.container_name,
+                'text/plain',
+                object_fakes.object_name_1,
+            ),
+            data,
         )
 
-        collist = ('bytes', 'content_type', 'hash', 'last_modified', 'name')
-        self.assertEqual(collist, columns)
-        datalist = (
-            object_fakes.object_bytes_1,
-            object_fakes.object_content_type_1,
-            object_fakes.object_hash_1,
-            object_fakes.object_modified_1,
-            object_fakes.object_name_1,
+    def test_object_show_metadata(self):
+        self.resource.content_length = 80
+        self.resource.last_modified_at = 'yesterday'
+        self.resource.etag = 'checksum'
+        self.resource.manifest = 'container/prefix'
+        self.resource.metadata = {'first': 'one'}
+        parsed_args = self.check_parser(
+            self.cmd,
+            [object_fakes.container_name, object_fakes.object_name_1],
+            [],
         )
-        self.assertEqual(datalist, data)
+        columns, data = self.cmd.take_action(parsed_args)
+        self.assertEqual(
+            (
+                'account',
+                'container',
+                'content-length',
+                'content-type',
+                'etag',
+                'last-modified',
+                'object',
+                'properties',
+                'x-object-manifest',
+            ),
+            columns,
+        )
+        self.assertItemEqual(
+            (
+                object_fakes.ACCOUNT_ID,
+                object_fakes.container_name,
+                80,
+                'text/plain',
+                'checksum',
+                'yesterday',
+                object_fakes.object_name_1,
+                format_columns.DictColumn({'first': 'one'}),
+                'container/prefix',
+            ),
+            data,
+        )
+
+    def test_object_show_content_length(self):
+        for length in (
+            0,
+            None,
+        ):
+            with self.subTest(length=length):
+                self.object_store_client.reset_mock()
+                self.resource.content_length = length
+                parsed_args = self.check_parser(
+                    self.cmd,
+                    [object_fakes.container_name, object_fakes.object_name_1],
+                    [],
+                )
+                columns, data = self.cmd.take_action(parsed_args)
+                result = dict(zip(columns, data))
+                if length is None:
+                    self.assertNotIn('content-length', result)
+                else:
+                    self.assertEqual(length, result['content-length'])
+
+    def test_object_show_empty_manifest(self):
+        self.resource.manifest = ''
+        parsed_args = self.check_parser(
+            self.cmd,
+            [object_fakes.container_name, object_fakes.object_name_1],
+            [],
+        )
+        columns, data = self.cmd.take_action(parsed_args)
+        self.assertEqual('', dict(zip(columns, data))['x-object-manifest'])

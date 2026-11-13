@@ -16,6 +16,7 @@ import io
 from unittest import mock
 
 from keystoneauth1 import session
+from openstack import connection
 from osc_lib import exceptions
 from requests_mock.contrib import fixture
 
@@ -33,6 +34,14 @@ class TestObjectAll(object_fakes.TestObjectV1):
         self.app.client_manager.object_store = object_store.APIv1(
             session=session.Session(),
             endpoint=object_fakes.ENDPOINT,
+        )
+        # Commands using sdk_connection.object_store need a real SDK
+        # connection so requests_mock exercises their HTTP requests rather
+        # than mocking proxy methods.
+        self.app.client_manager.sdk_connection = connection.Connection(
+            auth_type='none',
+            object_store_endpoint_override=object_fakes.ENDPOINT,
+            object_store_api_version='1',
         )
 
 
@@ -143,74 +152,6 @@ class TestObjectList(TestObjectAll):
         self.assertEqual(self.columns, columns)
         datalist = ((object_fakes.object_name_2,),)
         self.assertEqual(datalist, tuple(data))
-
-
-class TestObjectShow(TestObjectAll):
-    def setUp(self):
-        super().setUp()
-
-        # Get the command object to test
-        self.cmd = object_cmds.ShowObject(self.app, None)
-
-    def test_object_show(self):
-        headers = {
-            'content-type': 'text/plain',
-            'content-length': '20',
-            'last-modified': 'yesterday',
-            'etag': '4c4e39a763d58392724bccf76a58783a',
-            'x-container-meta-owner': object_fakes.ACCOUNT_ID,
-            'x-object-manifest': 'manifest',
-        }
-        self.requests_mock.register_uri(
-            'HEAD',
-            '/'.join(
-                [
-                    object_fakes.ENDPOINT,
-                    object_fakes.container_name,
-                    object_fakes.object_name_1,
-                ]
-            ),
-            headers=headers,
-            status_code=200,
-        )
-
-        arglist = [
-            object_fakes.container_name,
-            object_fakes.object_name_1,
-        ]
-        verifylist = [
-            ('container', object_fakes.container_name),
-            ('object', object_fakes.object_name_1),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # In base command class ShowOne in cliff, abstract method take_action()
-        # returns a two-part tuple with a tuple of column names and a tuple of
-        # data to be shown.
-        columns, data = self.cmd.take_action(parsed_args)
-
-        collist = (
-            'account',
-            'container',
-            'content-length',
-            'content-type',
-            'etag',
-            'last-modified',
-            'object',
-            'x-object-manifest',
-        )
-        self.assertEqual(collist, columns)
-        datalist = (
-            object_fakes.ACCOUNT_ID,
-            object_fakes.container_name,
-            '20',
-            'text/plain',
-            '4c4e39a763d58392724bccf76a58783a',
-            'yesterday',
-            object_fakes.object_name_1,
-            'manifest',
-        )
-        self.assertEqual(datalist, data)
 
 
 class TestObjectSave(TestObjectAll):

@@ -378,48 +378,6 @@ class APIv1(api.BaseAPI):
                 headers=headers,
             )
 
-    def object_show(self, container: str, object: str) -> dict[str, Any]:
-        """Get object details
-
-        :param string container:
-            container name for object to get
-        :param string object:
-            name of object to get
-        :returns:
-            dict of object properties
-        """
-
-        if container is None or object is None:
-            return {}
-
-        response = self._request(
-            'HEAD',
-            f"{urllib.parse.quote(container)}/{urllib.parse.quote(object)}",
-        )
-
-        data = {
-            'account': self._find_account_id(),
-            'container': container,
-            'object': object,
-            'content-type': response.headers.get('content-type'),
-        }
-        if 'content-length' in response.headers:
-            data['content-length'] = response.headers.get('content-length')
-        if 'last-modified' in response.headers:
-            data['last-modified'] = response.headers.get('last-modified')
-        if 'etag' in response.headers:
-            data['etag'] = response.headers.get('etag')
-        if 'x-object-manifest' in response.headers:
-            data['x-object-manifest'] = response.headers.get(
-                'x-object-manifest'
-            )
-
-        properties = self._get_properties(response.headers, 'x-object-meta-')
-        if properties:
-            data['properties'] = properties
-
-        return data
-
     def _find_account_id(self) -> str:
         url_parts = urllib.parse.urlparse(self.endpoint or '')
         return str(url_parts.path).split('/')[-1]
@@ -459,12 +417,3 @@ class APIv1(api.BaseAPI):
             header_name = header_tag % k
             headers[header_name] = v
         return headers
-
-    def _get_properties(self, headers: Any, header_tag: str) -> dict[str, Any]:
-        # Add in properties as a top level key, this is consistent with other
-        # OSC commands
-        properties: dict[str, Any] = {}
-        for k, v in headers.items():
-            if k.lower().startswith(header_tag):
-                properties[k[len(header_tag) :]] = v
-        return properties
