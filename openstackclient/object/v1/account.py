@@ -15,13 +15,47 @@
 
 import argparse
 from collections.abc import Iterable, Sequence
+import logging
 from typing import Any
+import urllib.parse
 
+from openstack.object_store.v1 import account as _account
 from osc_lib.cli import format_columns
 from osc_lib.cli import parseractions
+from osc_lib import utils
 
 from openstackclient import command
 from openstackclient.i18n import _
+
+
+LOG = logging.getLogger(__name__)
+
+
+def _format_account(
+    account: _account.Account,
+    account_id: str,
+) -> tuple[
+    tuple[str, ...], tuple[str | int | format_columns.DictColumn | None, ...]
+]:
+    columns = (
+        'account_bytes_used',
+        'account_container_count',
+        'account_object_count',
+    )
+    column_headers: tuple[str, ...] = (
+        'Account',
+        'Bytes',
+        'Containers',
+        'Objects',
+    )
+    data: tuple[str | int | format_columns.DictColumn | None, ...] = (
+        account_id,
+        *utils.get_item_properties(account, columns),
+    )
+    if account.metadata:
+        column_headers += ('properties',)
+        data += (format_columns.DictColumn(account.metadata),)
+    return column_headers, data
 
 
 class SetAccount(command.Command):
@@ -42,9 +76,15 @@ class SetAccount(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.account_set(
-            properties=parsed_args.property,
-        )
+        client = self.app.client_manager.sdk_connection.object_store
+        properties = {}
+        for key, value in parsed_args.property.items():
+            if not utils.is_ascii(key) or not utils.is_ascii(value):
+                LOG.error('Cannot set property %s to non-ascii value', key)
+                continue
+            properties[key] = value
+        if properties:
+            client.set_account_metadata(**properties)
 
 
 class ShowAccount(command.ShowOne):
@@ -53,13 +93,10 @@ class ShowAccount(command.ShowOne):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[Any]]:
-        data = self.app.client_manager.object_store.account_show()
-        if 'properties' in data:
-            data['properties'] = format_columns.DictColumn(
-                data.pop('properties')
-            )
-        col_headers, col_data = zip(*sorted(data.items()))
-        return col_headers, col_data
+        client = self.app.client_manager.sdk_connection.object_store
+        account = client.get_account_metadata()
+        endpoint = urllib.parse.urlparse(client.get_endpoint() or '')
+        return _format_account(account, endpoint.path.split('/')[-1])
 
 
 class UnsetAccount(command.Command):
@@ -81,6 +118,5 @@ class UnsetAccount(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.account_unset(
-            properties=parsed_args.property,
-        )
+        client = self.app.client_manager.sdk_connection.object_store
+        client.delete_account_metadata(parsed_args.property)

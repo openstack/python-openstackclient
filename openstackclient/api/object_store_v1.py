@@ -519,56 +519,6 @@ class APIv1(api.BaseAPI):
 
         return data
 
-    def account_set(self, properties: dict[str, str]) -> None:
-        """Set account properties
-
-        :param dict properties:
-            properties to add or update for the account
-        """
-
-        headers = self._set_properties(properties, 'X-Account-Meta-%s')
-        if headers:
-            # NOTE(stevemar): The URL (first argument) in this case is already
-            # set to the swift account endpoint, because that's how it's
-            # registered in the catalog
-            self.create("", headers=headers)
-
-    def account_show(self) -> dict[str, Any]:
-        """Show account details"""
-
-        # NOTE(stevemar): Just a HEAD request to the endpoint already in the
-        # catalog should be enough.
-        response = self._request("HEAD", "")
-        data: dict[str, Any] = {}
-
-        properties = self._get_properties(response.headers, 'x-account-meta-')
-        if properties:
-            data['properties'] = properties
-
-        # Map containers, bytes and objects a bit nicer
-        data['Containers'] = response.headers.get('x-account-container-count')
-        data['Objects'] = response.headers.get('x-account-object-count')
-        data['Bytes'] = response.headers.get('x-account-bytes-used')
-        # Add in Account info too
-        data['Account'] = self._find_account_id()
-        return data
-
-    def account_unset(
-        self,
-        properties: dict[str, str],
-    ) -> None:
-        """Unset account properties
-
-        :param dict properties:
-            properties to remove from the account
-        """
-
-        headers = self._unset_properties(
-            properties, 'X-Remove-Account-Meta-%s'
-        )
-        if headers:
-            self.create("", headers=headers)
-
     def _find_account_id(self) -> str:
         url_parts = urllib.parse.urlparse(self.endpoint or '')
         return str(url_parts.path).split('/')[-1]
