@@ -41,64 +41,6 @@ class TestContainerAll(object_fakes.TestObjectV1):
         )
 
 
-class TestContainerDelete(TestContainerAll):
-    def setUp(self):
-        super().setUp()
-
-        # Get the command object to test
-        self.cmd = container_cmds.DeleteContainer(self.app, None)
-
-    def test_object_delete_container_single(self):
-        self.requests_mock.register_uri(
-            'DELETE',
-            object_fakes.ENDPOINT + '/ernie',
-            status_code=200,
-        )
-
-        arglist = [
-            'ernie',
-        ]
-        verifylist = [
-            (
-                'containers',
-                ['ernie'],
-            )
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Command.take_action() returns None
-        ret = self.cmd.take_action(parsed_args)
-        self.assertIsNone(ret)
-
-    def test_object_delete_container_more(self):
-        self.requests_mock.register_uri(
-            'DELETE',
-            object_fakes.ENDPOINT + '/ernie',
-            status_code=200,
-        )
-        self.requests_mock.register_uri(
-            'DELETE',
-            object_fakes.ENDPOINT + '/bert',
-            status_code=200,
-        )
-
-        arglist = [
-            'ernie',
-            'bert',
-        ]
-        verifylist = [
-            (
-                'containers',
-                ['ernie', 'bert'],
-            )
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Command.take_action() returns None
-        ret = self.cmd.take_action(parsed_args)
-        self.assertIsNone(ret)
-
-
 class TestContainerSave(TestContainerAll):
     def setUp(self):
         super().setUp()

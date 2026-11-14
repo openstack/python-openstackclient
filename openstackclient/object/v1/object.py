@@ -159,11 +159,15 @@ class DeleteObject(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
+        client = self.app.client_manager.sdk_connection.object_store
         for obj in parsed_args.objects:
-            self.app.client_manager.object_store.object_delete(
+            # Delete only the named object, not any SLO segments it references.
+            resource = _obj.Object(
+                id=obj,
                 container=parsed_args.container,
-                object=obj,
+                is_static_large_object=False,
             )
+            client.delete_object(resource, ignore_missing=False)
 
 
 class ListObject(command.Lister):

@@ -4,8 +4,10 @@ upgrade:
     The following object storage-related commands have been migrated to SDK:
 
     * ``container create``
+    * ``container delete``
     * ``container list``
     * ``object create``
+    * ``object delete``
     * ``object list``
     * ``object show``
     * ``object set``, ``object unset``

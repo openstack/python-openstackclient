@@ -16,6 +16,7 @@
 
 from unittest import mock
 
+from openstack import exceptions as sdk_exceptions
 from openstack.object_store.v1 import obj as _obj
 from osc_lib.cli import format_columns
 from osc_lib import exceptions
@@ -717,3 +718,33 @@ class TestObjectCreate(object_fakes.TestObjectV1):
                 FileNotFoundError, self.cmd.take_action, parsed_args
             )
         self.object_store_sdk_client.create_object.assert_not_called()
+
+
+class TestObjectDelete(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = obj.DeleteObject(self.app, None)
+
+    def test_delete_objects(self):
+        parsed_args = self.check_parser(
+            self.cmd, ['container', 'first', 'directory/object name'], []
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        calls = self.object_store_sdk_client.delete_object.call_args_list
+        self.assertEqual(
+            ['first', 'directory/object name'],
+            [call.args[0].id for call in calls],
+        )
+        for call in calls:
+            self.assertEqual('container', call.args[0].container)
+            self.assertFalse(call.args[0].is_static_large_object)
+            self.assertEqual({'ignore_missing': False}, call.kwargs)
+
+    def test_delete_missing_object(self):
+        self.object_store_sdk_client.delete_object.side_effect = (
+            sdk_exceptions.NotFoundException('missing')
+        )
+        parsed_args = self.check_parser(self.cmd, ['container', 'missing'], [])
+        self.assertRaises(
+            sdk_exceptions.NotFoundException, self.cmd.take_action, parsed_args
+        )

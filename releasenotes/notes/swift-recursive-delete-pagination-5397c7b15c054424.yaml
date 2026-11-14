@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    The ``container delete --recursive`` command now deletes objects from all
+    listing pages before deleting the container, rather than stopping after
+    the first page.

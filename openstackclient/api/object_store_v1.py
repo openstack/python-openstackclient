@@ -27,16 +27,6 @@ class APIv1(api.BaseAPI):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
 
-    def container_delete(self, container: str) -> None:
-        """Delete a container
-
-        :param string container:
-            name of container to delete
-        """
-
-        if container:
-            self.delete(urllib.parse.quote(container))
-
     def container_save(self, container: str) -> None:
         """Save all the content from a container
 
@@ -47,22 +37,6 @@ class APIv1(api.BaseAPI):
         objects = self.object_list(container=container)
         for object in objects:
             self.object_save(container=container, object=object['name'])
-
-    def object_delete(self, container: str, object: str) -> None:
-        """Delete an object from a container
-
-        :param string container:
-            name of container that stores object
-        :param string object:
-            name of object to delete
-        """
-
-        if container is None or object is None:
-            return
-
-        self.delete(
-            f"{urllib.parse.quote(container)}/{urllib.parse.quote(object)}"
-        )
 
     def object_list(
         self,

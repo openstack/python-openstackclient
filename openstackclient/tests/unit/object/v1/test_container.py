@@ -16,7 +16,9 @@
 
 from unittest import mock
 
+from openstack import exceptions as sdk_exceptions
 from openstack.object_store.v1 import container as _container
+from openstack.object_store.v1 import obj as _obj
 from osc_lib.cli import format_columns
 
 from openstackclient.object.v1 import container
@@ -26,87 +28,64 @@ from openstackclient.tests.unit.object.v1 import fakes as object_fakes
 class TestContainerDelete(object_fakes.TestObjectV1):
     def setUp(self):
         super().setUp()
-
-        self.object_store_client.container_delete.return_value = None
-
-        # Get the command object to test
         self.cmd = container.DeleteContainer(self.app, None)
 
     def test_container_delete(self):
-        arglist = [
-            object_fakes.container_name,
-        ]
-        verifylist = [
-            ('containers', [object_fakes.container_name]),
-            ('recursive', False),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
+        parsed_args = self.check_parser(self.cmd, ['first', 'second'], [])
         self.assertIsNone(self.cmd.take_action(parsed_args))
-
-        kwargs = {}
-        self.object_store_client.container_delete.assert_called_with(
-            container=object_fakes.container_name, **kwargs
+        self.assertEqual(
+            ['first', 'second'],
+            [
+                call.args[0]
+                for call in self.object_store_sdk_client.delete_container.call_args_list
+            ],
         )
-        self.object_store_client.object_list.assert_not_called()
-        self.object_store_client.object_delete.assert_not_called()
+        for (
+            call
+        ) in self.object_store_sdk_client.delete_container.call_args_list:
+            self.assertEqual({'ignore_missing': False}, call.kwargs)
+        self.object_store_sdk_client.objects.assert_not_called()
+        self.object_store_sdk_client.delete_object.assert_not_called()
 
     def test_recursive_delete(self):
-        self.object_store_client.object_delete.return_value = None
-        self.object_store_client.object_list.return_value = [
-            object_fakes.OBJECT
-        ]
-
-        arglist = [
+        for option in (
             '--recursive',
-            object_fakes.container_name,
-        ]
-        verifylist = [
-            ('containers', [object_fakes.container_name]),
-            ('recursive', True),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        self.assertIsNone(self.cmd.take_action(parsed_args))
-
-        self.object_store_client.container_delete.assert_called_with(
-            container=object_fakes.container_name
-        )
-        self.object_store_client.object_list.assert_called_with(
-            container=object_fakes.container_name
-        )
-        self.object_store_client.object_delete.assert_called_with(
-            container=object_fakes.container_name,
-            object=object_fakes.OBJECT['name'],
-        )
-
-    def test_r_delete(self):
-        self.object_store_client.object_delete.return_value = None
-        self.object_store_client.object_list.return_value = [
-            object_fakes.OBJECT
-        ]
-
-        arglist = [
             '-r',
-            object_fakes.container_name,
-        ]
-        verifylist = [
-            ('containers', [object_fakes.container_name]),
-            ('recursive', True),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        ):
+            with self.subTest(option=option):
+                self.object_store_sdk_client.reset_mock()
+                self.object_store_sdk_client.objects.return_value = [
+                    _obj.Object(id='object', container='container'),
+                ]
+                parsed_args = self.check_parser(
+                    self.cmd,
+                    [option, 'container'],
+                    [],
+                )
+                self.assertIsNone(self.cmd.take_action(parsed_args))
+                self.object_store_sdk_client.objects.assert_called_once_with(
+                    'container'
+                )
+                call = self.object_store_sdk_client.delete_object.call_args
+                self.assertEqual('object', call.args[0].id)
+                self.assertEqual('container', call.args[0].container)
+                self.assertFalse(call.args[0].is_static_large_object)
+                self.assertEqual({'ignore_missing': False}, call.kwargs)
+                self.object_store_sdk_client.delete_container.assert_called_once_with(
+                    'container',
+                    ignore_missing=False,
+                )
 
-        self.assertIsNone(self.cmd.take_action(parsed_args))
-
-        self.object_store_client.container_delete.assert_called_with(
-            container=object_fakes.container_name
+    def test_delete_missing_container(self):
+        self.object_store_sdk_client.delete_container.side_effect = (
+            sdk_exceptions.NotFoundException('missing')
         )
-        self.object_store_client.object_list.assert_called_with(
-            container=object_fakes.container_name
+        parsed_args = self.check_parser(self.cmd, ['missing'], [])
+        self.assertRaises(
+            sdk_exceptions.NotFoundException, self.cmd.take_action, parsed_args
         )
-        self.object_store_client.object_delete.assert_called_with(
-            container=object_fakes.container_name,
-            object=object_fakes.OBJECT['name'],
+        self.object_store_sdk_client.delete_container.assert_called_once_with(
+            'missing', ignore_missing=False
         )
 
 

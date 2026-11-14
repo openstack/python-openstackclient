@@ -60,31 +60,10 @@ class TestContainer(TestObjectAPIv1):
     def setUp(self):
         super().setUp()
 
-    def test_container_delete(self):
-        self.requests_mock.register_uri(
-            'DELETE',
-            FAKE_URL + '/qaz',
-            status_code=204,
-        )
-        ret = self.api.container_delete(container='qaz')
-        self.assertIsNone(ret)
-
 
 class TestObject(TestObjectAPIv1):
     def setUp(self):
         super().setUp()
-
-    def test_object_delete(self):
-        self.requests_mock.register_uri(
-            'DELETE',
-            FAKE_URL + '/qaz/wsx',
-            status_code=204,
-        )
-        ret = self.api.object_delete(
-            container='qaz',
-            object='wsx',
-        )
-        self.assertIsNone(ret)
 
     def test_object_list_no_options(self):
         self.requests_mock.register_uri(

@@ -21,6 +21,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from openstack.object_store.v1 import container as _container
+from openstack.object_store.v1 import obj as _obj
 from osc_lib.cli import format_columns
 from osc_lib.cli import parseractions
 from osc_lib import utils
@@ -159,19 +160,19 @@ class DeleteContainer(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
+        client = self.app.client_manager.sdk_connection.object_store
         for container in parsed_args.containers:
             if parsed_args.recursive:
-                objs = self.app.client_manager.object_store.object_list(
-                    container=container
-                )
-                for obj in objs:
-                    self.app.client_manager.object_store.object_delete(
+                for obj in client.objects(container):
+                    # Preserve manifest-only deletion. Segment objects in
+                    # this container are deleted through the listing itself.
+                    resource = _obj.Object(
+                        id=obj.id,
                         container=container,
-                        object=obj['name'],
+                        is_static_large_object=False,
                     )
-            self.app.client_manager.object_store.container_delete(
-                container=container,
-            )
+                    client.delete_object(resource, ignore_missing=False)
+            client.delete_container(container, ignore_missing=False)
 
 
 class ListContainer(command.Lister):
