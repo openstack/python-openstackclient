@@ -3,6 +3,8 @@ upgrade:
   - |
     The following object storage-related commands have been migrated to SDK:
 
+    * ``container list``
+    * ``object list``
     * ``object show``
     * ``object set``, ``object unset``
     * ``object store account *``

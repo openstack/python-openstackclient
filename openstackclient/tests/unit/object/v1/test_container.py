@@ -13,7 +13,6 @@
 #   under the License.
 #
 
-import copy
 
 from openstack.object_store.v1 import container as _container
 from osc_lib.cli import format_columns
@@ -119,10 +118,10 @@ class TestContainerList(object_fakes.TestObjectV1):
         self.cmd = container.ListContainer(self.app, None)
 
     def test_object_list_containers_no_options(self):
-        self.object_store_client.container_list.return_value = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_3),
-            copy.deepcopy(object_fakes.CONTAINER_2),
+        self.object_store_sdk_client.containers.return_value = [
+            _container.Container.existing(**object_fakes.CONTAINER),
+            _container.Container.existing(**object_fakes.CONTAINER_3),
+            _container.Container.existing(**object_fakes.CONTAINER_2),
         ]
 
         arglist = []
@@ -134,7 +133,9 @@ class TestContainerList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.container_list.assert_called_with()
+        self.object_store_sdk_client.containers.assert_called_with(
+            paginated=False
+        )
 
         self.assertEqual(self.columns, columns)
         datalist = (
@@ -145,9 +146,9 @@ class TestContainerList(object_fakes.TestObjectV1):
         self.assertEqual(datalist, tuple(data))
 
     def test_object_list_containers_prefix(self):
-        self.object_store_client.container_list.return_value = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_3),
+        self.object_store_sdk_client.containers.return_value = [
+            _container.Container.existing(**object_fakes.CONTAINER),
+            _container.Container.existing(**object_fakes.CONTAINER_3),
         ]
 
         arglist = [
@@ -164,7 +165,8 @@ class TestContainerList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.container_list.assert_called_with(
+        self.object_store_sdk_client.containers.assert_called_with(
+            paginated=False,
             prefix='bit',
         )
 
@@ -176,9 +178,9 @@ class TestContainerList(object_fakes.TestObjectV1):
         self.assertEqual(datalist, tuple(data))
 
     def test_object_list_containers_marker(self):
-        self.object_store_client.container_list.return_value = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_3),
+        self.object_store_sdk_client.containers.return_value = [
+            _container.Container.existing(**object_fakes.CONTAINER),
+            _container.Container.existing(**object_fakes.CONTAINER_3),
         ]
 
         arglist = [
@@ -198,7 +200,8 @@ class TestContainerList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.container_list.assert_called_with(
+        self.object_store_sdk_client.containers.assert_called_with(
+            paginated=False,
             marker=object_fakes.container_name,
             end_marker=object_fakes.container_name_3,
         )
@@ -211,9 +214,9 @@ class TestContainerList(object_fakes.TestObjectV1):
         self.assertEqual(datalist, tuple(data))
 
     def test_object_list_containers_limit(self):
-        self.object_store_client.container_list.return_value = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_3),
+        self.object_store_sdk_client.containers.return_value = [
+            _container.Container.existing(**object_fakes.CONTAINER),
+            _container.Container.existing(**object_fakes.CONTAINER_3),
         ]
 
         arglist = [
@@ -230,7 +233,8 @@ class TestContainerList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.container_list.assert_called_with(
+        self.object_store_sdk_client.containers.assert_called_with(
+            paginated=False,
             limit=2,
         )
 
@@ -242,9 +246,9 @@ class TestContainerList(object_fakes.TestObjectV1):
         self.assertEqual(datalist, tuple(data))
 
     def test_object_list_containers_long(self):
-        self.object_store_client.container_list.return_value = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_3),
+        self.object_store_sdk_client.containers.return_value = [
+            _container.Container.existing(**object_fakes.CONTAINER),
+            _container.Container.existing(**object_fakes.CONTAINER_3),
         ]
 
         arglist = [
@@ -260,7 +264,9 @@ class TestContainerList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.container_list.assert_called_with()
+        self.object_store_sdk_client.containers.assert_called_with(
+            paginated=False
+        )
 
         collist = ('Name', 'Bytes', 'Count')
         self.assertEqual(collist, columns)
@@ -279,10 +285,10 @@ class TestContainerList(object_fakes.TestObjectV1):
         self.assertEqual(datalist, tuple(data))
 
     def test_object_list_containers_all(self):
-        self.object_store_client.container_list.return_value = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_2),
-            copy.deepcopy(object_fakes.CONTAINER_3),
+        self.object_store_sdk_client.containers.return_value = [
+            _container.Container.existing(**object_fakes.CONTAINER),
+            _container.Container.existing(**object_fakes.CONTAINER_2),
+            _container.Container.existing(**object_fakes.CONTAINER_3),
         ]
 
         arglist = [
@@ -298,8 +304,8 @@ class TestContainerList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.container_list.assert_called_with(
-            full_listing=True,
+        self.object_store_sdk_client.containers.assert_called_with(
+            paginated=True,
         )
 
         self.assertEqual(self.columns, columns)

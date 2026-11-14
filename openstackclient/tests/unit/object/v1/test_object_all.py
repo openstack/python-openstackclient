@@ -11,7 +11,6 @@
 #   under the License.
 #
 
-import copy
 import io
 from unittest import mock
 
@@ -75,83 +74,6 @@ class TestObjectCreate(TestObjectAll):
         self.assertRaises(
             exceptions.CommandError, self.cmd.take_action, parsed_args
         )
-
-
-class TestObjectList(TestObjectAll):
-    columns = ('Name',)
-
-    def setUp(self):
-        super().setUp()
-
-        # Get the command object to test
-        self.cmd = object_cmds.ListObject(self.app, None)
-
-    def test_object_list_objects_no_options(self):
-        return_body = [
-            copy.deepcopy(object_fakes.OBJECT),
-            copy.deepcopy(object_fakes.OBJECT_2),
-        ]
-        self.requests_mock.register_uri(
-            'GET',
-            object_fakes.ENDPOINT
-            + '/'
-            + object_fakes.container_name
-            + '?format=json',
-            json=return_body,
-            status_code=200,
-        )
-
-        arglist = [
-            object_fakes.container_name,
-        ]
-        verifylist = [
-            ('container', object_fakes.container_name),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Lister.take_action() returns two tuples
-        columns, data = self.cmd.take_action(parsed_args)
-
-        self.assertEqual(self.columns, columns)
-        datalist = [
-            (object_fakes.object_name_1,),
-            (object_fakes.object_name_2,),
-        ]
-        self.assertEqual(datalist, list(data))
-
-    def test_object_list_objects_prefix(self):
-        return_body = [
-            copy.deepcopy(object_fakes.OBJECT_2),
-        ]
-        self.requests_mock.register_uri(
-            'GET',
-            object_fakes.ENDPOINT
-            + '/'
-            + object_fakes.container_name_2
-            + '?prefix=floppy&format=json',
-            json=return_body,
-            status_code=200,
-        )
-
-        arglist = [
-            '--prefix',
-            'floppy',
-            object_fakes.container_name_2,
-        ]
-        verifylist = [
-            ('prefix', 'floppy'),
-            ('container', object_fakes.container_name_2),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # In base command class Lister in cliff, abstract method take_action()
-        # returns a tuple containing the column names and an iterable
-        # containing the data to be listed.
-        columns, data = self.cmd.take_action(parsed_args)
-
-        self.assertEqual(self.columns, columns)
-        datalist = ((object_fakes.object_name_2,),)
-        self.assertEqual(datalist, tuple(data))
 
 
 class TestObjectSave(TestObjectAll):

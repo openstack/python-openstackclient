@@ -94,66 +94,6 @@ class APIv1(api.BaseAPI):
         if container:
             self.delete(urllib.parse.quote(container))
 
-    def container_list(
-        self,
-        full_listing: bool = False,
-        limit: int | None = None,
-        marker: str | None = None,
-        end_marker: str | None = None,
-        prefix: str | None = None,
-        **params: Any,
-    ) -> Any:
-        """Get containers in an account
-
-        :param boolean full_listing:
-            if True, return a full listing, else returns a max of
-            10000 listings
-        :param integer limit:
-            query return count limit
-        :param string marker:
-            query marker
-        :param string end_marker:
-            query end_marker
-        :param string prefix:
-            query prefix
-        :returns:
-            list of container names
-        """
-
-        params['format'] = 'json'
-
-        if full_listing:
-            data = listing = self.container_list(
-                limit=limit,
-                marker=marker,
-                end_marker=end_marker,
-                prefix=prefix,
-                **params,
-            )
-            while listing:
-                marker = listing[-1]['name']
-                listing = self.container_list(
-                    limit=limit,
-                    marker=marker,
-                    end_marker=end_marker,
-                    prefix=prefix,
-                    **params,
-                )
-                if listing:
-                    data.extend(listing)
-            return data
-
-        if limit:
-            params['limit'] = limit
-        if marker:
-            params['marker'] = marker
-        if end_marker:
-            params['end_marker'] = end_marker
-        if prefix:
-            params['prefix'] = prefix
-
-        return self.list('', **params)
-
     def container_save(self, container: str) -> None:
         """Save all the content from a container
 

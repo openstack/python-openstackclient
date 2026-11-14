@@ -11,7 +11,6 @@
 #   under the License.
 #
 
-import copy
 
 from keystoneauth1 import session
 from openstack import connection
@@ -293,75 +292,6 @@ class TestContainerDelete(TestContainerAll):
         # Command.take_action() returns None
         ret = self.cmd.take_action(parsed_args)
         self.assertIsNone(ret)
-
-
-class TestContainerList(TestContainerAll):
-    columns = ('Name',)
-
-    def setUp(self):
-        super().setUp()
-
-        # Get the command object to test
-        self.cmd = container_cmds.ListContainer(self.app, None)
-
-    def test_object_list_containers_no_options(self):
-        return_body = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_3),
-            copy.deepcopy(object_fakes.CONTAINER_2),
-        ]
-        self.requests_mock.register_uri(
-            'GET',
-            object_fakes.ENDPOINT + '?format=json',
-            json=return_body,
-            status_code=200,
-        )
-
-        arglist = []
-        verifylist = []
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Lister.take_action() returns two tuples
-        columns, data = self.cmd.take_action(parsed_args)
-
-        self.assertEqual(self.columns, columns)
-        datalist = [
-            (object_fakes.container_name,),
-            (object_fakes.container_name_3,),
-            (object_fakes.container_name_2,),
-        ]
-        self.assertEqual(datalist, list(data))
-
-    def test_object_list_containers_prefix(self):
-        return_body = [
-            copy.deepcopy(object_fakes.CONTAINER),
-            copy.deepcopy(object_fakes.CONTAINER_3),
-        ]
-        self.requests_mock.register_uri(
-            'GET',
-            object_fakes.ENDPOINT + '?format=json&prefix=bit',
-            json=return_body,
-            status_code=200,
-        )
-
-        arglist = [
-            '--prefix',
-            'bit',
-        ]
-        verifylist = [
-            ('prefix', 'bit'),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        # Lister.take_action() returns two tuples
-        columns, data = self.cmd.take_action(parsed_args)
-
-        self.assertEqual(self.columns, columns)
-        datalist = [
-            (object_fakes.container_name,),
-            (object_fakes.container_name_3,),
-        ]
-        self.assertEqual(datalist, list(data))
 
 
 class TestContainerSave(TestContainerAll):

@@ -13,7 +13,6 @@
 #   under the License.
 #
 
-import copy
 
 from openstack.object_store.v1 import obj as _obj
 from osc_lib.cli import format_columns
@@ -34,9 +33,9 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.cmd = obj.ListObject(self.app, None)
 
     def test_object_list_objects_no_options(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT),
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT),
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -52,7 +51,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
+            paginated=False,
             container=object_fakes.container_name,
         )
 
@@ -64,8 +64,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.assertEqual(datalist, tuple(data))
 
     def test_object_list_objects_prefix(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -84,7 +84,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
+            paginated=False,
             container=object_fakes.container_name_2,
             prefix='floppy',
         )
@@ -93,8 +94,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.assertEqual(self.datalist, tuple(data))
 
     def test_object_list_objects_delimiter(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -113,7 +114,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
+            paginated=False,
             container=object_fakes.container_name_2,
             delimiter='=',
         )
@@ -122,8 +124,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.assertEqual(self.datalist, tuple(data))
 
     def test_object_list_objects_marker(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -142,7 +144,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
+            paginated=False,
             container=object_fakes.container_name_2,
             marker=object_fakes.object_name_2,
         )
@@ -151,8 +154,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.assertEqual(self.datalist, tuple(data))
 
     def test_object_list_objects_end_marker(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -171,7 +174,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
+            paginated=False,
             container=object_fakes.container_name_2,
             end_marker=object_fakes.object_name_2,
         )
@@ -180,8 +184,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.assertEqual(self.datalist, tuple(data))
 
     def test_object_list_objects_limit(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -200,7 +204,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
+            paginated=False,
             container=object_fakes.container_name_2,
             limit=2,
         )
@@ -209,9 +214,9 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.assertEqual(self.datalist, tuple(data))
 
     def test_object_list_objects_long(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT),
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT),
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -229,7 +234,8 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
+            paginated=False,
             container=object_fakes.container_name,
         )
 
@@ -254,9 +260,9 @@ class TestObjectList(object_fakes.TestObjectV1):
         self.assertEqual(datalist, tuple(data))
 
     def test_object_list_objects_all(self):
-        self.object_store_client.object_list.return_value = [
-            copy.deepcopy(object_fakes.OBJECT),
-            copy.deepcopy(object_fakes.OBJECT_2),
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object.existing(**object_fakes.OBJECT),
+            _obj.Object.existing(**object_fakes.OBJECT_2),
         ]
 
         arglist = [
@@ -274,9 +280,9 @@ class TestObjectList(object_fakes.TestObjectV1):
         # containing the data to be listed.
         columns, data = self.cmd.take_action(parsed_args)
 
-        self.object_store_client.object_list.assert_called_with(
+        self.object_store_sdk_client.objects.assert_called_with(
             container=object_fakes.container_name,
-            full_listing=True,
+            paginated=True,
         )
 
         self.assertEqual(self.columns, columns)
@@ -285,6 +291,35 @@ class TestObjectList(object_fakes.TestObjectV1):
             (object_fakes.object_name_2,),
         )
         self.assertEqual(datalist, tuple(data))
+
+    def test_list_subdirectory_and_filters(self):
+        self.object_store_sdk_client.objects.return_value = [
+            _obj.Object(subdir='directory/')
+        ]
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                'container',
+                '--all',
+                '--delimiter',
+                '/',
+                '--end-marker',
+                'z',
+                '--limit',
+                '1',
+            ],
+            [],
+        )
+        columns, data = self.cmd.take_action(parsed_args)
+        self.assertEqual(('Name',), columns)
+        self.assertEqual([('directory/',)], list(data))
+        self.object_store_sdk_client.objects.assert_called_once_with(
+            container='container',
+            paginated=True,
+            delimiter='/',
+            end_marker='z',
+            limit=1,
+        )
 
 
 class TestObjectShow(object_fakes.TestObjectV1):

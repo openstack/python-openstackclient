@@ -224,21 +224,15 @@ class ListContainer(command.Lister):
             kwargs['end_marker'] = parsed_args.end_marker
         if parsed_args.limit:
             kwargs['limit'] = parsed_args.limit
-        if parsed_args.all:
-            kwargs['full_listing'] = True
+        kwargs['paginated'] = parsed_args.all
 
-        data = self.app.client_manager.object_store.container_list(**kwargs)
+        data = self.app.client_manager.sdk_connection.object_store.containers(
+            **kwargs
+        )
 
         return (
             columns,
-            (
-                utils.get_dict_properties(
-                    s,
-                    columns,
-                    formatters={},
-                )
-                for s in data
-            ),
+            (utils.get_item_properties(s, columns) for s in data),
         )
 
 

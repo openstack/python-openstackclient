@@ -225,20 +225,26 @@ class ListObject(command.Lister):
             kwargs['end_marker'] = parsed_args.end_marker
         if parsed_args.limit:
             kwargs['limit'] = parsed_args.limit
-        if parsed_args.all:
-            kwargs['full_listing'] = True
+        kwargs['paginated'] = parsed_args.all
 
-        data = self.app.client_manager.object_store.object_list(
+        data = self.app.client_manager.sdk_connection.object_store.objects(
             container=parsed_args.container, **kwargs
         )
 
         return (
             columns,
             (
-                utils.get_dict_properties(
+                utils.get_item_properties(
                     s,
-                    columns,
-                    formatters={},
+                    (
+                        'name',
+                        'content_length',
+                        'etag',
+                        'content_type',
+                        'last_modified_at',
+                    )
+                    if parsed_args.long
+                    else ('name',),
                 )
                 for s in data
             ),
