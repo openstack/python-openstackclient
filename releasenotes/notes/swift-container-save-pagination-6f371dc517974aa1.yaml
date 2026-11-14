@@ -1,0 +1,6 @@
+---
+fixes:
+  - |
+    The ``container save`` command now downloads objects from all listing
+    pages, rather than downloading only the first page.
+    The ``object save --file -`` command no longer closes standard output.

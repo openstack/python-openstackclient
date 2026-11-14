@@ -14,6 +14,7 @@
 #
 
 
+import io
 from unittest import mock
 
 from openstack import exceptions as sdk_exceptions
@@ -672,4 +673,45 @@ class TestContainerCreate(object_fakes.TestObjectV1):
         self.assertEqual(
             [mock.call('first'), mock.call('second')],
             self.object_store_sdk_client.create_container.call_args_list,
+        )
+
+
+class TestContainerSave(object_fakes.TestObjectV1):
+    def test_save_to_stdout(self):
+        client = self.object_store_sdk_client
+        client.objects.return_value = iter([_obj.Object(name='-')])
+        client.stream_object.return_value = iter(
+            [b'file ', b'content\x00\xff']
+        )
+        output = io.BytesIO()
+        self.app.stdout = io.TextIOWrapper(output, encoding='utf-8')
+        self.addCleanup(self.app.stdout.close)
+        cmd = container.SaveContainer(self.app, None)
+        parsed_args = self.check_parser(cmd, ['container'], [])
+        self.assertIsNone(cmd.take_action(parsed_args))
+        self.assertEqual(b'file content\x00\xff', output.getvalue())
+        self.assertFalse(output.closed)
+        client.stream_object.assert_called_once_with(
+            '-', container='container', chunk_size=64 * 1024
+        )
+
+    def test_save_all_objects(self):
+        client = self.object_store_sdk_client
+        client.objects.return_value = iter(
+            [
+                _obj.Object(name='nested/first'),
+                _obj.Object(name='nested/second'),
+            ]
+        )
+        cmd = container.SaveContainer(self.app, None)
+        parsed_args = self.check_parser(cmd, ['container'], [])
+        with mock.patch.object(container.common, 'save_object') as save:
+            self.assertIsNone(cmd.take_action(parsed_args))
+        client.objects.assert_called_once_with('container')
+        self.assertEqual(
+            [
+                mock.call(client, 'container', 'nested/first', stdout=None),
+                mock.call(client, 'container', 'nested/second', stdout=None),
+            ],
+            save.call_args_list,
         )

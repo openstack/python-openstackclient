@@ -282,10 +282,16 @@ class SaveObject(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.object_save(
-            container=parsed_args.container,
-            object=parsed_args.object,
-            file=parsed_args.file,
+        common.save_object(
+            self.app.client_manager.sdk_connection.object_store,
+            parsed_args.container,
+            parsed_args.object,
+            parsed_args.file,
+            stdout=(
+                self.app.stdout.buffer
+                if (parsed_args.file or parsed_args.object) == '-'
+                else None
+            ),
         )
 
 

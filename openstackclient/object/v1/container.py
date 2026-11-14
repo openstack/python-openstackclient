@@ -248,9 +248,14 @@ class SaveContainer(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.container_save(
-            container=parsed_args.container,
-        )
+        client = self.app.client_manager.sdk_connection.object_store
+        for obj in client.objects(parsed_args.container):
+            common.save_object(
+                client,
+                parsed_args.container,
+                obj.name,
+                stdout=self.app.stdout.buffer if obj.name == '-' else None,
+            )
 
 
 class SetContainer(command.Command):

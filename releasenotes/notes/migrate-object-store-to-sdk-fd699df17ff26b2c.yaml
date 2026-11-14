@@ -6,9 +6,11 @@ upgrade:
     * ``container create``
     * ``container delete``
     * ``container list``
+    * ``container save``
     * ``object create``
     * ``object delete``
     * ``object list``
+    * ``object save``
     * ``object show``
     * ``object set``, ``object unset``
     * ``object store account *``

@@ -14,8 +14,11 @@
 #
 
 
+import io
+import os
 from unittest import mock
 
+import fixtures
 from openstack import exceptions as sdk_exceptions
 from openstack.object_store.v1 import obj as _obj
 from osc_lib.cli import format_columns
@@ -748,3 +751,69 @@ class TestObjectDelete(object_fakes.TestObjectV1):
         self.assertRaises(
             sdk_exceptions.NotFoundException, self.cmd.take_action, parsed_args
         )
+
+
+class TestObjectSave(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = obj.SaveObject(self.app, None)
+        self.object_store_sdk_client.stream_object.return_value = iter(
+            [b'file ', b'content']
+        )
+
+    def test_save_to_stdout(self):
+        parsed_args = self.check_parser(
+            self.cmd, ['container', 'object', '--file', '-'], []
+        )
+        output = io.BytesIO()
+        self.app.stdout = io.TextIOWrapper(output, encoding='utf-8')
+        self.addCleanup(self.app.stdout.close)
+        self.object_store_sdk_client.stream_object.return_value = iter(
+            [b'file ', b'content\x00\xff']
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.assertEqual(b'file content\x00\xff', output.getvalue())
+        self.assertFalse(output.closed)
+        self.object_store_sdk_client.stream_object.assert_called_once_with(
+            'object', container='container', chunk_size=64 * 1024
+        )
+
+    def test_save_to_file(self):
+        for explicit_filename in (False, True):
+            with self.subTest(explicit_filename=explicit_filename):
+                directory = self.useFixture(fixtures.TempDir()).path
+                filename = os.path.join(directory, 'nested', 'download')
+                self.object_store_sdk_client.reset_mock()
+                self.object_store_sdk_client.stream_object.return_value = iter(
+                    [b'file ', b'content']
+                )
+                name = (
+                    'directory/object name' if explicit_filename else filename
+                )
+                args = ['container', name]
+                if explicit_filename:
+                    args.extend(['--file', filename])
+                parsed_args = self.check_parser(self.cmd, args, [])
+                self.assertIsNone(self.cmd.take_action(parsed_args))
+                with open(filename, 'rb') as stream:
+                    self.assertEqual(b'file content', stream.read())
+                self.object_store_sdk_client.stream_object.assert_called_once_with(
+                    name, container='container', chunk_size=64 * 1024
+                )
+
+    def test_save_missing_object_does_not_truncate_file(self):
+        directory = self.useFixture(fixtures.TempDir()).path
+        filename = os.path.join(directory, 'download')
+        with open(filename, 'wb') as stream:
+            stream.write(b'existing content')
+        self.object_store_sdk_client.stream_object.side_effect = (
+            sdk_exceptions.NotFoundException('missing')
+        )
+        parsed_args = self.check_parser(
+            self.cmd, ['container', 'missing', '--file', filename], []
+        )
+        self.assertRaises(
+            sdk_exceptions.NotFoundException, self.cmd.take_action, parsed_args
+        )
+        with open(filename, 'rb') as stream:
+            self.assertEqual(b'existing content', stream.read())
