@@ -109,6 +109,8 @@ class CreateContainer(command.Lister):
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[Sequence[str], Iterable[tuple[Any, ...]]]:
+        client = self.app.client_manager.sdk_connection.object_store
+        account_id = common.get_account_id(client)
         results = []
         for container in parsed_args.containers:
             if len(container) > 256:
@@ -117,26 +119,22 @@ class CreateContainer(command.Lister):
                     ' is 256'
                 )
                 LOG.warning(msg, len(container))
-            data = self.app.client_manager.object_store.container_create(
-                container=container,
-                public=parsed_args.public,
-                storage_policy=parsed_args.storage_policy,
-                read_acl=parsed_args.read_acl,
-                write_acl=parsed_args.write_acl,
-            )
-            results.append(data)
+            attrs = {}
+            if parsed_args.public:
+                attrs['read_ACL'] = '.r:*,.rlistings'
+            elif parsed_args.read_acl is not None:
+                attrs['read_ACL'] = parsed_args.read_acl
+            if parsed_args.write_acl is not None:
+                attrs['write_ACL'] = parsed_args.write_acl
+            if parsed_args.storage_policy is not None:
+                attrs['storage_policy'] = parsed_args.storage_policy
+            data = client.create_container(container, **attrs)
+            results.append((account_id, data.name, data.transaction_id))
 
         columns = ("account", "container", "x-trans-id")
         return (
             columns,
-            (
-                utils.get_dict_properties(
-                    s,
-                    columns,
-                    formatters={},
-                )
-                for s in results
-            ),
+            results,
         )
 
 

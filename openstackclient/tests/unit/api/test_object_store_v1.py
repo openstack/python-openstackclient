@@ -13,8 +13,6 @@
 
 """Object Store v1 API Library Tests"""
 
-from unittest import mock
-
 from keystoneauth1 import session
 from requests_mock.contrib import fixture
 
@@ -62,24 +60,6 @@ class TestContainer(TestObjectAPIv1):
     def setUp(self):
         super().setUp()
 
-    def test_container_create(self):
-        headers = {
-            'x-trans-id': '1qaz2wsx',
-        }
-        self.requests_mock.register_uri(
-            'PUT',
-            FAKE_URL + '/qaz',
-            headers=headers,
-            status_code=201,
-        )
-        ret = self.api.container_create(container='qaz')
-        data = {
-            'account': FAKE_ACCOUNT,
-            'container': 'qaz',
-            'x-trans-id': '1qaz2wsx',
-        }
-        self.assertEqual(data, ret)
-
     def test_container_delete(self):
         self.requests_mock.register_uri(
             'DELETE',
@@ -93,41 +73,6 @@ class TestContainer(TestObjectAPIv1):
 class TestObject(TestObjectAPIv1):
     def setUp(self):
         super().setUp()
-
-    @mock.patch('openstackclient.api.object_store_v1.open')
-    def base_object_create(self, file_contents, mock_open):
-        mock_open.read.return_value = file_contents
-
-        headers = {
-            'etag': 'youreit',
-            'x-trans-id': '1qaz2wsx',
-        }
-        # TODO(dtroyer): When requests_mock gains the ability to
-        #                match against request.body add this check
-        #                https://review.opendev.org/127316
-        self.requests_mock.register_uri(
-            'PUT',
-            FAKE_URL + '/qaz/counter.txt',
-            headers=headers,
-            # body=file_contents,
-            status_code=201,
-        )
-        ret = self.api.object_create(
-            container='qaz',
-            object='counter.txt',
-        )
-        data = {
-            'account': FAKE_ACCOUNT,
-            'container': 'qaz',
-            'object': 'counter.txt',
-            'etag': 'youreit',
-            'x-trans-id': '1qaz2wsx',
-        }
-        self.assertEqual(data, ret)
-
-    def test_object_create(self):
-        self.base_object_create('111\n222\n333\n')
-        self.base_object_create(bytes([0x31, 0x00, 0x0D, 0x0A, 0x7F, 0xFF]))
 
     def test_object_delete(self):
         self.requests_mock.register_uri(

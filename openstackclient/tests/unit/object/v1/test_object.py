@@ -14,8 +14,11 @@
 #
 
 
+from unittest import mock
+
 from openstack.object_store.v1 import obj as _obj
 from osc_lib.cli import format_columns
+from osc_lib import exceptions
 
 from openstackclient.object.v1 import object as obj
 from openstackclient.tests.unit.object.v1 import fakes as object_fakes
@@ -646,3 +649,71 @@ class TestObjectUnset(object_fakes.TestObjectV1):
             [object_fakes.container_name, object_fakes.object_name_1],
             [],
         )
+
+
+class TestObjectCreate(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = obj.CreateObject(self.app, None)
+
+    def test_multiple_objects_with_name(self):
+        parsed_args = self.check_parser(
+            self.cmd, ['container', 'first', 'second', '--name', 'renamed'], []
+        )
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+        self.object_store_sdk_client.create_object.assert_not_called()
+
+    def test_create(self):
+        for options, names in (
+            ([], ['first', 'second']),
+            (['--name', 'directory/object name'], ['first']),
+        ):
+            with self.subTest(options=options):
+                client = self.object_store_sdk_client
+                client.reset_mock()
+                expected = [options[1] if options else name for name in names]
+                client.create_object.side_effect = [
+                    _obj.Object(
+                        name=name, container='container', etag='checksum'
+                    )
+                    for name in expected
+                ]
+                parsed_args = self.check_parser(
+                    self.cmd, ['container', *names, *options], []
+                )
+                with mock.patch(
+                    'builtins.open', mock.mock_open(read_data=b'content')
+                ) as opened:
+                    columns, data = self.cmd.take_action(parsed_args)
+                self.assertEqual(('object', 'container', 'etag'), columns)
+                self.assertEqual(
+                    [(name, 'container', 'checksum') for name in expected],
+                    list(data),
+                )
+                self.assertEqual(
+                    [mock.call(name, 'rb') for name in names],
+                    opened.call_args_list,
+                )
+                self.assertEqual(
+                    [
+                        mock.call(
+                            'container',
+                            name,
+                            data=opened(),
+                            generate_checksums=False,
+                        )
+                        for name in expected
+                    ],
+                    client.create_object.call_args_list,
+                )
+                self.assertEqual(len(names), opened().__exit__.call_count)
+
+    def test_missing_file(self):
+        parsed_args = self.check_parser(self.cmd, ['container', 'missing'], [])
+        with mock.patch('builtins.open', side_effect=FileNotFoundError):
+            self.assertRaises(
+                FileNotFoundError, self.cmd.take_action, parsed_args
+            )
+        self.object_store_sdk_client.create_object.assert_not_called()

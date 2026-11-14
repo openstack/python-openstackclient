@@ -14,6 +14,8 @@
 #
 
 
+from unittest import mock
+
 from openstack.object_store.v1 import container as _container
 from osc_lib.cli import format_columns
 
@@ -630,3 +632,65 @@ class TestContainerUnset(object_fakes.TestObjectV1):
                     _container.Container()._calculate_headers(metadata),
                 )
                 self.object_store_sdk_client.delete_container_metadata.assert_not_called()
+
+
+class TestContainerCreate(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = container.CreateContainer(self.app, None)
+        self.object_store_sdk_client.get_endpoint.return_value = (
+            object_fakes.ENDPOINT
+        )
+
+    def test_create(self):
+        for options, attrs in (
+            ([], {}),
+            (['--storage-policy', 'Policy-1'], {'storage_policy': 'Policy-1'}),
+            (['--public'], {'read_ACL': '.r:*,.rlistings'}),
+            (
+                [
+                    '--read-acl',
+                    'project:user',
+                    '--write-acl',
+                    'project:writer',
+                ],
+                {'read_ACL': 'project:user', 'write_ACL': 'project:writer'},
+            ),
+        ):
+            with self.subTest(options=options):
+                self.object_store_sdk_client.reset_mock()
+                self.object_store_sdk_client.create_container.return_value = (
+                    _container.Container(name='container', transaction_id='tx')
+                )
+                parsed_args = self.check_parser(
+                    self.cmd, ['container', *options], []
+                )
+                columns, data = self.cmd.take_action(parsed_args)
+                self.assertEqual(
+                    ('account', 'container', 'x-trans-id'), columns
+                )
+                self.assertEqual(
+                    [(object_fakes.ACCOUNT_ID, 'container', 'tx')], list(data)
+                )
+                self.object_store_sdk_client.create_container.assert_called_once_with(
+                    'container', **attrs
+                )
+
+    def test_create_multiple(self):
+        self.object_store_sdk_client.create_container.side_effect = [
+            _container.Container(name=name, transaction_id='tx')
+            for name in ('first', 'second')
+        ]
+        parsed_args = self.check_parser(self.cmd, ['first', 'second'], [])
+        _, data = self.cmd.take_action(parsed_args)
+        self.assertEqual(
+            [
+                (object_fakes.ACCOUNT_ID, name, 'tx')
+                for name in ('first', 'second')
+            ],
+            list(data),
+        )
+        self.assertEqual(
+            [mock.call('first'), mock.call('second')],
+            self.object_store_sdk_client.create_container.call_args_list,
+        )

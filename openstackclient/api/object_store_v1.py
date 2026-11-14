@@ -21,68 +21,11 @@ import urllib.parse
 from openstackclient.api import api
 
 
-GLOBAL_READ_ACL = ".r:*"
-LIST_CONTENTS_ACL = ".rlistings"
-PUBLIC_CONTAINER_ACLS = [GLOBAL_READ_ACL, LIST_CONTENTS_ACL]
-
-
 class APIv1(api.BaseAPI):
     """Object Store v1 API"""
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-
-    def container_create(
-        self,
-        container: str,
-        public: bool = False,
-        storage_policy: str | None = None,
-        read_acl: str | None = None,
-        write_acl: str | None = None,
-    ) -> dict[str, Any | None]:
-        """Create a container
-
-        :param string container:
-            name of container to create
-        :param bool public:
-            Boolean value indicating if the container should be publicly
-            readable. Defaults to False.
-        :param string storage_policy:
-            Name of the a specific storage policy to use. If not specified
-            swift will use its default storage policy.
-        :param string read_acl:
-            read ACL string. Ignored when public is True.
-        :param string write_acl:
-            write ACL string.
-        :returns:
-            dict of returned headers
-        """
-
-        headers = {}
-        if public:
-            headers['x-container-read'] = ",".join(PUBLIC_CONTAINER_ACLS)
-        elif read_acl:
-            headers['x-container-read'] = read_acl
-
-        if write_acl:
-            headers['x-container-write'] = write_acl
-
-        if storage_policy is not None:
-            headers['x-storage-policy'] = storage_policy
-
-        response = self.create(
-            urllib.parse.quote(container),
-            method='PUT',
-            headers=headers,
-        )
-
-        data = {
-            'account': self._find_account_id(),
-            'container': container,
-            'x-trans-id': response.headers.get('x-trans-id'),
-        }
-
-        return data
 
     def container_delete(self, container: str) -> None:
         """Delete a container
@@ -104,45 +47,6 @@ class APIv1(api.BaseAPI):
         objects = self.object_list(container=container)
         for object in objects:
             self.object_save(container=container, object=object['name'])
-
-    def object_create(
-        self, container: str, object: str, name: str | None = None
-    ) -> dict[str, Any]:
-        """Create an object inside a container
-
-        :param string container:
-            name of container to store object
-        :param string object:
-            local path to object
-        :param string name:
-            name of object to create
-        :returns:
-            dict of returned headers
-        """
-
-        if container is None or object is None:
-            # TODO(dtroyer): What exception to raise here?
-            return {}
-
-        # For uploading a file, if name is provided then set it as the
-        # object's name in the container.
-        name = name if name else object
-
-        with open(object, 'rb') as f:
-            response = self.create(
-                f"{urllib.parse.quote(container)}/{urllib.parse.quote(name)}",
-                method='PUT',
-                data=f,
-            )
-        data = {
-            'account': self._find_account_id(),
-            'container': container,
-            'object': name,
-            'x-trans-id': response.headers.get('X-Trans-Id'),
-            'etag': response.headers.get('Etag'),
-        }
-
-        return data
 
     def object_delete(self, container: str, object: str) -> None:
         """Delete an object from a container
@@ -271,7 +175,3 @@ class APIv1(api.BaseAPI):
                 with open(file_path, 'wb') as f:
                     for chunk in response.iter_content(64 * 1024):
                         f.write(chunk)
-
-    def _find_account_id(self) -> str:
-        url_parts = urllib.parse.urlparse(self.endpoint or '')
-        return str(url_parts.path).split('/')[-1]

@@ -108,6 +108,7 @@ class CreateObject(command.Lister):
                     'using --name is not permitted'
                 )
                 raise exceptions.CommandError(msg)
+        client = self.app.client_manager.sdk_connection.object_store
         results = []
         for obj in parsed_args.objects:
             if len(obj) > 1024:
@@ -118,22 +119,22 @@ class CreateObject(command.Lister):
                     ),
                     len(obj),
                 )
-            data = self.app.client_manager.object_store.object_create(
-                container=parsed_args.container,
-                object=obj,
-                name=parsed_args.name,
-            )
+            with open(obj, 'rb') as stream:
+                data = client.create_object(
+                    parsed_args.container,
+                    parsed_args.name or obj,
+                    data=stream,
+                    generate_checksums=False,
+                )
+            # The data upload path always returns the created object.
+            assert data is not None
             results.append(data)
 
         columns = ("object", "container", "etag")
         return (
             columns,
             (
-                utils.get_dict_properties(
-                    s,
-                    columns,
-                    formatters={},
-                )
+                utils.get_item_properties(s, ('name', 'container', 'etag'))
                 for s in results
             ),
         )
