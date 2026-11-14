@@ -20,6 +20,7 @@ from osc_lib.cli import format_columns
 
 from openstackclient.object.v1 import object as obj
 from openstackclient.tests.unit.object.v1 import fakes as object_fakes
+from openstackclient.tests.unit import utils
 
 
 class TestObjectList(object_fakes.TestObjectV1):
@@ -399,3 +400,214 @@ class TestObjectShow(object_fakes.TestObjectV1):
         )
         columns, data = self.cmd.take_action(parsed_args)
         self.assertEqual('', dict(zip(columns, data))['x-object-manifest'])
+
+
+class TestObjectSet(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = obj.SetObject(self.app, None)
+        self.resource = _obj.Object(
+            id=object_fakes.object_name_1,
+            container=object_fakes.container_name,
+            last_modified_at='yesterday',
+        )
+        self.resource.metadata = {'existing': 'old', 'content_type': 'custom'}
+        self.object_store_sdk_client.get_object_metadata.return_value = (
+            self.resource
+        )
+
+    def test_object_set(self):
+        for properties in (
+            {'first': 'one', 'second': 'two'},
+            {
+                'content_type': 'value',
+                'delete_after': 'value',
+                'content-type': 'value',
+                'container': 'value',
+                'obj': 'value',
+                'X-Object-Meta-prefixed': 'value',
+            },
+        ):
+            with self.subTest(properties=properties):
+                self.object_store_sdk_client.reset_mock()
+                self.resource.metadata = {
+                    'existing': 'old',
+                    'content_type': 'custom',
+                }
+                args = [
+                    object_fakes.container_name,
+                    object_fakes.object_name_1,
+                ]
+                for key, value in properties.items():
+                    args.extend(['--property', f'{key}={value}'])
+                parsed_args = self.check_parser(
+                    self.cmd, args, [('property', properties)]
+                )
+                self.assertIsNone(self.cmd.take_action(parsed_args))
+                self.object_store_sdk_client.get_object_metadata.assert_called_once_with(
+                    object_fakes.object_name_1,
+                    container=object_fakes.container_name,
+                )
+                self.assertEqual(
+                    {
+                        'X-Object-Meta-existing': 'old',
+                        'X-Object-Meta-content_type': 'custom',
+                    },
+                    self.resource.metadata,
+                )
+                self.object_store_sdk_client.set_object_metadata.assert_called_once_with(
+                    self.resource,
+                    **{
+                        'X-Object-Meta-' + key.lower(): value
+                        for key, value in properties.items()
+                    },
+                )
+
+    def test_object_set_empty_value(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                object_fakes.object_name_1,
+                '--property',
+                'EXISTING=',
+            ],
+            [('property', {'EXISTING': ''})],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.get_object_metadata.assert_called_once_with(
+            object_fakes.object_name_1,
+            container=object_fakes.container_name,
+        )
+        self.assertEqual(
+            {'X-Object-Meta-content_type': 'custom'}, self.resource.metadata
+        )
+        self.object_store_sdk_client.set_object_metadata.assert_called_once_with(
+            self.resource,
+            **{'X-Object-Meta-existing': ''},
+        )
+
+    def test_object_set_non_ascii(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                object_fakes.object_name_1,
+                '--property',
+                'first=one',
+                '--property',
+                'key=café',
+                '--property',
+                'café=value',
+            ],
+            [],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.set_object_metadata.assert_called_once_with(
+            self.resource,
+            **{'X-Object-Meta-first': 'one'},
+        )
+        self.assertIn(
+            'Cannot set property key to non-ascii value', self.log.output
+        )
+        self.assertIn(
+            'Cannot set property café to non-ascii value', self.log.output
+        )
+
+    def test_object_set_only_non_ascii(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                object_fakes.object_name_1,
+                '--property',
+                'key=café',
+            ],
+            [],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.get_object_metadata.assert_not_called()
+        self.object_store_sdk_client.set_object_metadata.assert_not_called()
+
+    def test_object_set_no_property(self):
+        self.assertRaises(
+            utils.ParserException,
+            self.check_parser,
+            self.cmd,
+            [object_fakes.container_name, object_fakes.object_name_1],
+            [],
+        )
+
+
+class TestObjectUnset(object_fakes.TestObjectV1):
+    def setUp(self):
+        super().setUp()
+        self.cmd = obj.UnsetObject(self.app, None)
+        self.resource = _obj.Object(
+            id=object_fakes.object_name_1,
+            container=object_fakes.container_name,
+            last_modified_at='yesterday',
+        )
+        self.resource.metadata = {'first': 'one', 'content_type': 'custom'}
+        self.object_store_sdk_client.get_object_metadata.return_value = (
+            self.resource
+        )
+
+    def test_object_unset(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                object_fakes.object_name_1,
+                '--property',
+                'FIRST',
+                '--property',
+                'content_type',
+                '--property',
+                'delete_after',
+            ],
+            [('property', ['FIRST', 'content_type', 'delete_after'])],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.get_object_metadata.assert_called_once_with(
+            object_fakes.object_name_1, container=object_fakes.container_name
+        )
+        self.assertEqual(
+            {
+                'X-Object-Meta-first': 'one',
+                'X-Object-Meta-content_type': 'custom',
+            },
+            self.resource.metadata,
+        )
+        self.object_store_sdk_client.delete_object_metadata.assert_called_once_with(
+            self.resource,
+            keys=[
+                'X-Object-Meta-first',
+                'X-Object-Meta-content_type',
+                'X-Object-Meta-delete_after',
+            ],
+        )
+
+    def test_object_unset_no_metadata(self):
+        self.resource.metadata = {}
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                object_fakes.container_name,
+                object_fakes.object_name_1,
+                '--property',
+                'missing',
+            ],
+            [],
+        )
+        self.assertIsNone(self.cmd.take_action(parsed_args))
+        self.object_store_sdk_client.delete_object_metadata.assert_not_called()
+
+    def test_object_unset_no_property(self):
+        self.assertRaises(
+            utils.ParserException,
+            self.check_parser,
+            self.cmd,
+            [object_fakes.container_name, object_fakes.object_name_1],
+            [],
+        )

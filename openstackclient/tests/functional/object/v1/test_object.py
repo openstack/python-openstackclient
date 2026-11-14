@@ -116,22 +116,38 @@ class ObjectTests(common.ObjectStoreTests):
         self.assertEqual(
             {'first': 'one', 'second': 'two'}, self.get_properties(data)
         )
-        # Swift object POST replaces metadata, unlike account/container POST.
+        # Updating one property must preserve the others.
         self.openstack(
-            f'object set {container} {quoted} '
-            '--property first=updated --property second=two'
+            f'object set {container} {quoted} --property first=updated'
         )
         data = self.openstack(command, parse_output=True)
         self.assertEqual(
             {'first': 'updated', 'second': 'two'}, self.get_properties(data)
         )
+        # Empty values remove properties, including in mixed updates.
+        self.openstack(
+            f'object set {container} {quoted} '
+            '--property first= --property second=changed'
+        )
+        data = self.openstack(command, parse_output=True)
+        self.assertEqual({'second': 'changed'}, self.get_properties(data))
+        self.openstack(f'object set {container} {quoted} --property second=')
+        data = self.openstack(command, parse_output=True)
+        self.assertFalse(self.get_properties(data))
+
+        self.openstack(
+            f'object set {container} {quoted} '
+            '--property first=one --property second=two'
+        )
         self.assertEqual(
             '',
             self.openstack(
-                f'object unset {container} {quoted} '
-                '--property first --property second'
+                f'object unset {container} {quoted} --property first'
             ),
         )
+        data = self.openstack(command, parse_output=True)
+        self.assertEqual({'second': 'two'}, self.get_properties(data))
+        self.openstack(f'object unset {container} {quoted} --property second')
         data = self.openstack(command, parse_output=True)
         self.assertFalse(self.get_properties(data))
 

@@ -13,13 +13,10 @@
 
 """Object Store v1 API Library"""
 
-import logging
 import os
 import sys
 from typing import Any
 import urllib.parse
-
-from osc_lib import utils
 
 from openstackclient.api import api
 
@@ -335,85 +332,6 @@ class APIv1(api.BaseAPI):
                     for chunk in response.iter_content(64 * 1024):
                         f.write(chunk)
 
-    def object_set(
-        self,
-        container: str,
-        object: str,
-        properties: dict[str, str],
-    ) -> None:
-        """Set object properties
-
-        :param string container:
-            container name for object to modify
-        :param string object:
-            name of object to modify
-        :param dict properties:
-            properties to add or update for the container
-        """
-
-        headers = self._set_properties(properties, 'X-Object-Meta-%s')
-        if headers:
-            self.create(
-                f"{urllib.parse.quote(container)}/{urllib.parse.quote(object)}",
-                headers=headers,
-            )
-
-    def object_unset(
-        self, container: str, object: str, properties: dict[str, str]
-    ) -> None:
-        """Unset object properties
-
-        :param string container:
-            container name for object to modify
-        :param string object:
-            name of object to modify
-        :param dict properties:
-            properties to remove from the object
-        """
-
-        headers = self._unset_properties(properties, 'X-Remove-Object-Meta-%s')
-        if headers:
-            self.create(
-                f"{urllib.parse.quote(container)}/{urllib.parse.quote(object)}",
-                headers=headers,
-            )
-
     def _find_account_id(self) -> str:
         url_parts = urllib.parse.urlparse(self.endpoint or '')
         return str(url_parts.path).split('/')[-1]
-
-    def _unset_properties(
-        self, properties: dict[str, str], header_tag: str
-    ) -> dict[str, str]:
-        # NOTE(stevemar): As per the API, the headers have to be in the form
-        # of "X-Remove-Account-Meta-Book: x". In the case where metadata is
-        # removed, we can set the value of the header to anything, so it's
-        # set to 'x'. In the case of a Container property we use:
-        # "X-Remove-Container-Meta-Book: x", and the same logic applies for
-        # Object properties
-
-        headers: dict[str, str] = {}
-        for k in properties:
-            header_name = header_tag % k
-            headers[header_name] = 'x'
-        return headers
-
-    def _set_properties(
-        self, properties: dict[str, str], header_tag: str
-    ) -> dict[str, str]:
-        # NOTE(stevemar): As per the API, the headers have to be in the form
-        # of "X-Account-Meta-Book: MobyDick". In the case of a Container
-        # property we use: "X-Add-Container-Meta-Book: MobyDick", and the same
-        # logic applies for Object properties
-
-        log = logging.getLogger(__name__ + '._set_properties')
-
-        headers: dict[str, str] = {}
-        for k, v in properties.items():
-            if not utils.is_ascii(k) or not utils.is_ascii(v):
-                log.error('Cannot set property %s to non-ascii value', k)
-                continue
-
-            header_name = header_tag % k
-            headers[header_name] = v
-        return headers

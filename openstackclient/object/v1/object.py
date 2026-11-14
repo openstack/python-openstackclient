@@ -306,11 +306,31 @@ class SetObject(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.object_set(
-            parsed_args.container,
-            parsed_args.object,
-            properties=parsed_args.property,
-        )
+        client = self.app.client_manager.sdk_connection.object_store
+        properties = {}
+        for key, value in parsed_args.property.items():
+            if not utils.is_ascii(key) or not utils.is_ascii(value):
+                LOG.error('Cannot set property %s to non-ascii value', key)
+                continue
+            properties['X-Object-Meta-' + key.lower()] = value
+        if properties:
+            obj = client.get_object_metadata(
+                parsed_args.object, container=parsed_args.container
+            )
+            # Qualify existing custom metadata too, so the SDK does not
+            # interpret names such as content_type as system metadata.
+            obj.metadata = {
+                'X-Object-Meta-' + key: value
+                for key, value in obj.metadata.items()
+            }
+            # FIXME(stephenfin): The SDK filters out empty updates before
+            # merging metadata. It shouldn't do so. Workaround this by removing
+            # those keys from the cached metadata so the replacement POST still
+            # deletes them, including when all keys are removed.
+            for key, value in properties.items():
+                if not value:
+                    obj.metadata.pop(key, None)
+            client.set_object_metadata(obj, **properties)
 
 
 class ShowObject(command.ShowOne):
@@ -369,8 +389,21 @@ class UnsetObject(command.Command):
         return parser
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
-        self.app.client_manager.object_store.object_unset(
-            parsed_args.container,
-            parsed_args.object,
-            properties=parsed_args.property,
+        client = self.app.client_manager.sdk_connection.object_store
+        obj = client.get_object_metadata(
+            parsed_args.object, container=parsed_args.container
+        )
+        if not obj.metadata:
+            return
+        # Keep custom properties separate from system metadata when the SDK
+        # builds the replacement metadata sent in the POST request.
+        obj.metadata = {
+            'X-Object-Meta-' + key: value
+            for key, value in obj.metadata.items()
+        }
+        client.delete_object_metadata(
+            obj,
+            keys=[
+                'X-Object-Meta-' + key.lower() for key in parsed_args.property
+            ],
         )
