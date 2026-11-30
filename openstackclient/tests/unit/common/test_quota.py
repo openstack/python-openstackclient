@@ -208,54 +208,87 @@ class TestQuotaList(TestQuota):
         self.assertEqual(self.compute_reference_data, ret_quotas[0])
         self.assertEqual(1, len(ret_quotas))
 
-    def test_quota_list_compute_project_not_found(self):
-        # Make one of the projects disappear
-        self.compute_client.get_quota_set.side_effect = [
-            self.compute_quotas[0],
-            sdk_exceptions.NotFoundException("NotFound"),
-        ]
+    def test_quota_list_compute_project_unavailable(self):
+        for exception in (
+            sdk_exceptions.BadRequestException,
+            sdk_exceptions.ForbiddenException,
+            sdk_exceptions.NotFoundException,
+        ):
+            with self.subTest(exception=exception):
+                # Make one of the projects unavailable
+                self.compute_client.get_quota_set.side_effect = [
+                    self.compute_quotas[0],
+                    exception('Project unavailable'),
+                ]
 
-        arglist = [
-            '--compute',
-        ]
-        verifylist = [
-            ('compute', True),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+                arglist = [
+                    '--compute',
+                ]
+                verifylist = [
+                    ('compute', True),
+                ]
+                parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+                columns, data = self.cmd.take_action(parsed_args)
 
-        columns, data = self.cmd.take_action(parsed_args)
-        ret_quotas = list(data)
+                self.assertEqual(self.compute_column_header, columns)
+                self.assertEqual([self.compute_reference_data], list(data))
 
-        self.assertEqual(self.compute_column_header, columns)
-        self.assertEqual(self.compute_reference_data, ret_quotas[0])
-        self.assertEqual(1, len(ret_quotas))
+    def test_quota_list_compute_defaults_project_unavailable(self):
+        for exception in (
+            sdk_exceptions.BadRequestException,
+            sdk_exceptions.ForbiddenException,
+            sdk_exceptions.NotFoundException,
+        ):
+            with self.subTest(exception=exception):
+                # The first project disappears after its quotas are fetched.
+                self.compute_client.get_quota_set.side_effect = [
+                    self.compute_quotas[1],
+                    self.compute_quotas[0],
+                ]
+                self.compute_client.get_quota_set_defaults.side_effect = [
+                    exception('Project unavailable'),
+                    self.default_compute_quotas,
+                ]
 
-    def test_quota_list_compute_project_inaccessible(self):
-        # Make one of the projects inaccessible
-        self.compute_client.get_quota_set.side_effect = [
-            self.compute_quotas[0],
-            sdk_exceptions.ForbiddenException("Forbidden"),
-        ]
+                arglist = [
+                    '--compute',
+                ]
+                verifylist = [
+                    ('compute', True),
+                ]
+                parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+                columns, data = self.cmd.take_action(parsed_args)
 
-        arglist = [
-            '--compute',
-        ]
-        verifylist = [
-            ('compute', True),
-        ]
-        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
-
-        columns, data = self.cmd.take_action(parsed_args)
-        ret_quotas = list(data)
-
-        self.assertEqual(self.compute_column_header, columns)
-        self.assertEqual(self.compute_reference_data, ret_quotas[0])
-        self.assertEqual(1, len(ret_quotas))
+                self.assertEqual(self.compute_column_header, columns)
+                self.assertEqual(
+                    [(self.projects[1].id, *self.compute_reference_data[1:])],
+                    list(data),
+                )
 
     def test_quota_list_compute_server_error(self):
         # Make the server "break"
         self.compute_client.get_quota_set.side_effect = (
             sdk_exceptions.HttpException("Not implemented?")
+        )
+
+        arglist = [
+            '--compute',
+        ]
+        verifylist = [
+            ('compute', True),
+        ]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+
+        self.assertRaises(
+            sdk_exceptions.HttpException,
+            self.cmd.take_action,
+            parsed_args,
+        )
+
+    def test_quota_list_compute_defaults_server_error(self):
+        self.compute_client.get_quota_set.side_effect = self.compute_quotas
+        self.compute_client.get_quota_set_defaults.side_effect = (
+            sdk_exceptions.HttpException('Server error')
         )
 
         arglist = [
