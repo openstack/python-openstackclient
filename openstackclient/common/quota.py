@@ -270,6 +270,9 @@ class ListQuota(command.Lister):
         for project_id in project_ids:
             try:
                 project_data = compute_client.get_quota_set(project_id)
+                default_data = compute_client.get_quota_set_defaults(
+                    project_id
+                )
             # NOTE(stephenfin): Unfortunately, Nova raises a HTTP 400 (Bad
             # Request) if the project ID is invalid, even though the project
             # ID is actually the resource's identifier which would normally
@@ -292,7 +295,6 @@ class ListQuota(command.Lister):
                 COMPUTE_QUOTAS.keys(),
             )
 
-            default_data = compute_client.get_quota_set_defaults(project_id)
             default_result = _xform_get_quota(
                 default_data,
                 project_id,
