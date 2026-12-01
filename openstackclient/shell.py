@@ -38,6 +38,7 @@ IGNORED_MODULES = (
     'neutronclient.osc.v2.fwaas',
     'neutronclient.osc.v2.taas',
     'neutronclient.osc.v2.networking_bgpvpn',
+    'neutronclient.osc.v2.logging',
     'neutronclient.osc.v2.dynamic_routing',
     'neutronclient.osc.v2.subnet_onboard',
     'neutronclient.osc.v2.vpnaas',
