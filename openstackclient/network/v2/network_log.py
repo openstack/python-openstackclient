@@ -200,9 +200,8 @@ class CreateNetworkLog(command.ShowOne):
             attrs['event'] = parsed_args.event
         if parsed_args.enabled is not None:
             attrs['enabled'] = parsed_args.enabled
-        if parsed_args.name:
-            attrs['name'] = parsed_args.name
-        if parsed_args.description:
+        attrs['name'] = parsed_args.name
+        if parsed_args.description is not None:
             attrs['description'] = parsed_args.description
         obj = client.create_log(**attrs)
         display_columns, columns = _get_columns(obj)
@@ -295,7 +294,7 @@ class ListNetworkLog(command.Lister):
         )
         data = client.logs()
         # 'summary' is computed from several attributes of the log,
-        # compute it separately with SummaryColumm.
+        # compute it separately with SummaryColumn.
         attr_columns = tuple(c for c in columns if c != 'summary')
 
         def _get_row(log: _net_log.Log) -> tuple[Any, ...]:
@@ -329,9 +328,9 @@ class SetNetworkLog(command.Command):
         attrs: dict[str, Any] = {}
         if parsed_args.enabled is not None:
             attrs['enabled'] = parsed_args.enabled
-        if parsed_args.name:
+        if parsed_args.name is not None:
             attrs['name'] = parsed_args.name
-        if parsed_args.description:
+        if parsed_args.description is not None:
             attrs['description'] = parsed_args.description
         try:
             client.update_log(obj, **attrs)

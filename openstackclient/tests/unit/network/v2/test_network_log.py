@@ -12,8 +12,6 @@
 #    WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #    License for the specific language governing permissions and limitations
 #    under the License.
-#
-
 
 from openstack.network.v2 import network_log as _network_log
 from openstack.network.v2 import port as _port
@@ -348,6 +346,20 @@ class TestSetNetworkLog(TestNetworkLog):
 
         self.network_client.update_log.assert_called_once_with(
             self.log, **{'description': 'new-desc'}
+        )
+        self.assertIsNone(result)
+
+    def test_set_clear_description(self):
+        arglist = [self.log.id, '--description', '']
+        verifylist = [
+            ('network_log', self.log.id),
+            ('description', ''),
+        ]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+
+        self.network_client.update_log.assert_called_once_with(
+            self.log, **{'description': ''}
         )
         self.assertIsNone(result)
 
