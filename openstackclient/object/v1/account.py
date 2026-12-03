@@ -17,7 +17,6 @@ import argparse
 from collections.abc import Iterable, Sequence
 import logging
 from typing import Any
-import urllib.parse
 
 from openstack.object_store.v1 import account as _account
 from osc_lib.cli import format_columns
@@ -26,6 +25,7 @@ from osc_lib import utils
 
 from openstackclient import command
 from openstackclient.i18n import _
+from openstackclient.object import common
 
 
 LOG = logging.getLogger(__name__)
@@ -95,8 +95,7 @@ class ShowAccount(command.ShowOne):
     ) -> tuple[Sequence[str], Iterable[Any]]:
         client = self.app.client_manager.sdk_connection.object_store
         account = client.get_account_metadata()
-        endpoint = urllib.parse.urlparse(client.get_endpoint() or '')
-        return _format_account(account, endpoint.path.split('/')[-1])
+        return _format_account(account, common.get_account_id(client))
 
 
 class UnsetAccount(command.Command):
