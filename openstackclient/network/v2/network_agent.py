@@ -293,8 +293,8 @@ class ListNetworkAgent(command.Lister):
             data = list(client.network_hosting_dhcp_agents(network))
         elif parsed_args.router is not None:
             if parsed_args.long:
-                columns += ('ha_state',)
-                column_headers += ('HA State',)
+                columns += ('ha_state', 'ha_chassis_priority')
+                column_headers += ('HA State', 'HA Chassis Priority')
             router = client.find_router(
                 parsed_args.router, ignore_missing=False
             )

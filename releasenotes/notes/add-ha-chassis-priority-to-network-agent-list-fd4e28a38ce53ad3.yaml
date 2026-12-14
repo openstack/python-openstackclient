@@ -1,0 +1,7 @@
+---
+features:
+  - |
+    The ``network agent list --router <router> --long`` command now shows
+    the ``HA Chassis Priority`` column, with the ML2/OVN ``HA_Chassis``
+    priority of each gateway agent hosting the router. The highest value
+    is the active gateway chassis; lower values are the ranked backups.
