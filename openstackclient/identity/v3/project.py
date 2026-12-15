@@ -484,23 +484,12 @@ class SetProject(command.Command):
             or parsed_args.remove_tags
             or parsed_args.clear_tags
         ):
-            existing_tags = []
-            if project:
-                existing_tags = project.tags
-
-            if parsed_args.clear_tags:
-                kwargs['tags'] = []
-            else:
-                existing_tags_set = set(existing_tags)
-                if parsed_args.remove_tags:
-                    tags = sorted(
-                        existing_tags_set - set(parsed_args.remove_tags)
-                    )
-                if parsed_args.tags:
-                    tags = sorted(
-                        existing_tags_set.union(set(parsed_args.tags))
-                    )
-                kwargs['tags'] = tags
+            tags = set()
+            if project and not parsed_args.clear_tags:
+                tags.update(project.tags)
+            tags.difference_update(parsed_args.remove_tags)
+            tags.update(parsed_args.tags)
+            kwargs['tags'] = sorted(tags)
 
         project_id = project.id if project else parsed_args.project
 
