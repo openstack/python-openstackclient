@@ -1,0 +1,7 @@
+---
+fixes:
+  - |
+    The ``volume attachment list`` help text no longer tells users to use
+    ``--filters``. That option is not implemented. ``--volume-id``,
+    ``--server-id``, and ``--status`` remain the filters for this command.
+    [Bug `2083327 <https://launchpad.net/bugs/2083327>`_]
