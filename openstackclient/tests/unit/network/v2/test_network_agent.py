@@ -272,6 +272,17 @@ class TestListNetworkAgent(TestNetworkAgent):
         self.assertEqual(self.columns, columns)
         self.assertCountEqual(self.data, list(data))
 
+    def test_network_agents_list_with_long_option(self):
+        arglist = ['--long']
+        verifylist = [('long', True)]
+
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        columns, data = self.cmd.take_action(parsed_args)
+
+        self.network_client.agents.assert_called_once_with(**{})
+        self.assertEqual(self.columns, columns)
+        self.assertCountEqual(self.data, list(data))
+
     def test_network_agents_list_pagination(self):
         arglist = [
             '--marker',
@@ -372,6 +383,17 @@ class TestListNetworkAgent(TestNetworkAgent):
         self.assertCountEqual(self.data, list(data))
 
     def test_network_agents_list_routers_with_long_option(self):
+        router_agents = [
+            network_fakes.create_one_network_agent(
+                attrs={'ha_state': 'active', 'ha_chassis_priority': 32767}
+            ),
+            network_fakes.create_one_network_agent(
+                attrs={'ha_state': 'standby', 'ha_chassis_priority': 32766}
+            ),
+        ]
+        self.network_client.routers_hosting_l3_agents.return_value = (
+            router_agents
+        )
         arglist = [
             '--router',
             self._testrouter.id,
@@ -386,12 +408,30 @@ class TestListNetworkAgent(TestNetworkAgent):
             self._testrouter
         )
 
-        # Add a column 'HA State' and corresponding data.
-        router_agent_columns = (*self.columns, 'HA State')
-        router_agent_data = [(*d, '') for d in self.data]
+        # Add the 'HA State' and 'HA Chassis Priority' columns and the
+        # corresponding data.
+        router_agent_columns = (
+            *self.columns,
+            'HA State',
+            'HA Chassis Priority',
+        )
+        router_agent_data = [
+            (
+                agent.id,
+                agent.agent_type,
+                agent.host,
+                agent.availability_zone,
+                network_agent.AliveColumn(agent.is_alive),
+                network_agent.AdminStateColumn(agent.is_admin_state_up),
+                agent.binary,
+                agent.ha_state,
+                agent.ha_chassis_priority,
+            )
+            for agent in router_agents
+        ]
 
         self.assertEqual(router_agent_columns, columns)
-        self.assertEqual(len(router_agent_data), len(list(data)))
+        self.assertCountEqual(router_agent_data, list(data))
 
 
 class TestRemoveNetworkFromAgent(TestNetworkAgent):
