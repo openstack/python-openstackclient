@@ -1682,6 +1682,75 @@ class TestSetRouter(network_fakes.TestNetworkV2):
         )
         self.assertIsNone(result)
 
+    def test_set_availability_zone_hints(self):
+        _testrouter = network_fakes.create_one_router(
+            {'availability_zone_hints': ['fake-az']}
+        )
+        self.network_client.find_router.return_value = _testrouter
+        arglist = [
+            _testrouter.name,
+            '--availability-zone-hint',
+            'fake-az2',
+        ]
+        verifylist = [
+            ('router', _testrouter.name),
+            ('availability_zone_hints', ['fake-az2']),
+        ]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+        attrs = {
+            'availability_zone_hints': ['fake-az2', 'fake-az'],
+        }
+        self.network_client.update_router.assert_called_once_with(
+            _testrouter, **attrs
+        )
+        self.assertIsNone(result)
+
+    def test_set_no_availability_zone_hints(self):
+        arglist = [
+            self._router.name,
+            '--no-availability-zone-hint',
+        ]
+        verifylist = [
+            ('router', self._router.name),
+            ('no_availability_zone_hints', True),
+        ]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+        attrs = {
+            'availability_zone_hints': [],
+        }
+        self.network_client.update_router.assert_called_once_with(
+            self._router, **attrs
+        )
+        self.assertIsNone(result)
+
+    def test_set_availability_zone_hint_overwrite(self):
+        _testrouter = network_fakes.create_one_router(
+            {'availability_zone_hints': ['old-az']}
+        )
+        self.network_client.find_router.return_value = _testrouter
+        arglist = [
+            _testrouter.name,
+            '--availability-zone-hint',
+            'new-az',
+            '--no-availability-zone-hint',
+        ]
+        verifylist = [
+            ('router', _testrouter.name),
+            ('availability_zone_hints', ['new-az']),
+            ('no_availability_zone_hints', True),
+        ]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+        attrs = {
+            'availability_zone_hints': ['new-az'],
+        }
+        self.network_client.update_router.assert_called_once_with(
+            _testrouter, **attrs
+        )
+        self.assertIsNone(result)
+
     def test_set_nothing(self):
         arglist = [
             self._router.name,
@@ -2220,6 +2289,20 @@ class TestUnsetRouter(network_fakes.TestNetworkV2):
         parsed_args = self.check_parser(self.cmd, arglist, verifylist)
         result = self.cmd.take_action(parsed_args)
         attrs = {'external_gateway_info': {}}
+        self.network_client.update_router.assert_called_once_with(
+            self._testrouter, **attrs
+        )
+        self.assertIsNone(result)
+
+    def test_unset_router_availability_zone_hints(self):
+        arglist = [
+            '--all-availability-zone-hint',
+            self._testrouter.name,
+        ]
+        verifylist = [('availability_zone_hints', True)]
+        parsed_args = self.check_parser(self.cmd, arglist, verifylist)
+        result = self.cmd.take_action(parsed_args)
+        attrs = {'availability_zone_hints': []}
         self.network_client.update_router.assert_called_once_with(
             self._testrouter, **attrs
         )
