@@ -9,8 +9,11 @@
 #   WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the
 #   License for the specific language governing permissions and limitations
 #   under the License.
+import copy
 from unittest import mock
 
+from manilaclient import exceptions as manila_exceptions
+from manilaclient.v2 import share_types as share_types_client
 from osc_lib import exceptions
 
 from openstackclient.share.v2 import share_types
@@ -50,6 +53,82 @@ class TestShareType(fakes.TestShare):
             optional,
             resource.description,
         )
+
+
+class TestFormatShareType(TestShareType):
+    def test_format_preserves_resource(self):
+        info = copy.deepcopy(fakes.FakeShareType.create_one_sharetype()._info)
+        resource = share_types_client.ShareType(
+            self.share_types_mock, copy.deepcopy(info), loaded=True
+        )
+        for formatter in ('table', 'json', 'table', 'json'):
+            with self.subTest(formatter=formatter):
+                data = share_types.format_share_type(resource, formatter)
+                self.assertEqual(
+                    self.expected_data(resource, formatter),
+                    tuple(data[key] for key in share_types.ATTRIBUTES),
+                )
+                self.assertEqual(info, resource._info)
+                self.assertEqual(info['extra_specs'], resource.extra_specs)
+                self.assertEqual(
+                    info['required_extra_specs'], resource.required_extra_specs
+                )
+        data['required_extra_specs']['new'] = 'value'
+        self.assertEqual(info, resource._info)
+
+    def test_legacy_visibility(self):
+        for public in (True, False):
+            with self.subTest(public=public):
+                info = copy.deepcopy(
+                    fakes.FakeShareType.create_one_sharetype()._info
+                )
+                del info['share_type_access:is_public']
+                info['os-share-type-access:is_public'] = public
+                resource = share_types_client.ShareType(
+                    self.share_types_mock, info, loaded=True
+                )
+
+                data = share_types.format_share_type(resource)
+
+                self.assertEqual(
+                    'public' if public else 'private', data['visibility']
+                )
+                self.assertNotIn('os-share-type-access:is_public', data)
+
+    def test_current_visibility_takes_precedence(self):
+        resource = fakes.FakeShareType.create_one_sharetype(
+            attrs={
+                'share_type_access:is_public': False,
+                'os-share-type-access:is_public': True,
+            }
+        )
+        self.assertEqual(
+            'private', share_types.format_share_type(resource)['visibility']
+        )
+
+    def test_missing_fields_keep_empty_string_output(self):
+        resource = fakes.FakeShareType.create_one_sharetype()
+        del resource._info['description']
+        del resource._info['is_default']
+        self.share_types_mock.create.return_value = resource
+        self.share_types_mock.get.return_value = resource
+        self.share_types_mock.list.return_value = [resource]
+        for command_class, args in (
+            (share_types.CreateShareType, ['example', 'false']),
+            (share_types.ShowShareType, [resource.id]),
+            (share_types.ListShareType, []),
+        ):
+            for formatter in ('table', 'json'):
+                with self.subTest(command=command_class, formatter=formatter):
+                    cmd = command_class(self.app, None)
+                    parsed_args = self.check_parser(
+                        cmd, [*args, '-f', formatter], []
+                    )
+                    _columns, data = cmd.take_action(parsed_args)
+                    if command_class is share_types.ListShareType:
+                        data = next(iter(data))
+                    self.assertEqual('', data[3])
+                    self.assertEqual('', data[6])
 
 
 class TestCreateShareType(TestShareType):
@@ -94,13 +173,13 @@ class TestCreateShareType(TestShareType):
                 '--description',
                 'desc',
                 '--snapshot-support',
-                'true',
+                'false',
                 '--create-share-from-snapshot-support',
                 'true',
                 '--revert-to-snapshot-support',
-                'true',
+                'false',
                 '--mount-snapshot-support',
-                'true',
+                'false',
                 '--extra-specs',
                 'replication_type=readable',
             ],
@@ -116,16 +195,29 @@ class TestCreateShareType(TestShareType):
             description='desc',
             extra_specs={
                 'replication_type': 'readable',
-                'snapshot_support': 'True',
+                'snapshot_support': 'False',
                 'create_share_from_snapshot_support': 'True',
-                'revert_to_snapshot_support': 'True',
-                'mount_snapshot_support': 'True',
+                'revert_to_snapshot_support': 'False',
+                'mount_snapshot_support': 'False',
             },
+        )
+
+    def test_create_false_extra_specs(self):
+        args = self.check_parser(
+            self.cmd,
+            ['example', 'false', '--extra-specs', 'snapshot_support=False'],
+            [],
+        )
+        self.cmd.take_action(args)
+        self.assertEqual(
+            {'snapshot_support': 'False'},
+            self.share_types_mock.create.call_args.kwargs['extra_specs'],
         )
 
     def test_create_invalid_arguments(self):
         for options in (
             ['example', 'invalid'],
+            ['example', 'true', '--public', 'invalid'],
             ['example', 'true', '--extra-specs', 'invalid'],
             ['example', 'true', '--extra-specs', 'snapshot_support=invalid'],
             [
@@ -231,7 +323,7 @@ class TestSetShareType(TestShareType):
                 '--public',
                 'false',
                 '--extra-specs',
-                'snapshot_support=True',
+                'snapshot_support=False',
             ],
             [],
         )
@@ -240,7 +332,7 @@ class TestSetShareType(TestShareType):
             name='new', description='', is_public=False
         )
         self.resource.set_keys.assert_called_once_with(
-            {'snapshot_support': 'True'}
+            {'snapshot_support': 'False'}
         )
 
     def test_set_specs_without_property_update(self):
@@ -260,6 +352,24 @@ class TestSetShareType(TestShareType):
                 )
                 self.assertRaisesRegex(
                     exceptions.CommandError, '2.50', self.cmd.take_action, args
+                )
+                self.resource.update.assert_not_called()
+                self.resource.set_keys.assert_not_called()
+
+    def test_set_invalid_input_before_writes(self):
+        self.set_share_api_version('2.50')
+        for options in (
+            ['--public', 'invalid'],
+            ['--extra-specs', 'malformed'],
+            ['--extra-specs', 'snapshot_support=invalid'],
+            ['--extra-specs', 'key=one', 'key=two'],
+        ):
+            with self.subTest(options=options):
+                args = self.check_parser(
+                    self.cmd, [self.resource.id, '--name', 'new', *options], []
+                )
+                self.assertRaises(
+                    exceptions.CommandError, self.cmd.take_action, args
                 )
                 self.resource.update.assert_not_called()
                 self.resource.set_keys.assert_not_called()
@@ -310,6 +420,143 @@ class TestUnsetShareType(TestShareType):
         self.assertRaisesRegex(
             exceptions.CommandError, 'extra spec', self.cmd.take_action, args
         )
+
+
+class TestFindShareType(TestShareType):
+    def test_find_default_by_name(self):
+        named_type = fakes.FakeShareType.create_one_sharetype(
+            attrs={'name': 'default', 'is_default': False}
+        )
+        configured_default = fakes.FakeShareType.create_one_sharetype(
+            attrs={'name': 'gold', 'is_default': True}
+        )
+        self.share_types_mock.find.return_value = named_type
+        self.share_types_mock.get.return_value = configured_default
+
+        result = share_types.find_share_type(self.share_types_mock, 'default')
+
+        self.assertIs(named_type, result)
+        self.share_types_mock.find.assert_called_once_with(name='default')
+        self.share_types_mock.get.assert_not_called()
+
+    def test_find_default_not_found(self):
+        self.share_types_mock.find.side_effect = manila_exceptions.NotFound(
+            404
+        )
+
+        self.assertRaisesRegex(
+            exceptions.CommandError,
+            "No sharetype with a name or ID of 'default' exists",
+            share_types.find_share_type,
+            self.share_types_mock,
+            'default',
+        )
+
+        self.share_types_mock.get.assert_not_called()
+
+    def test_find_default_ambiguous(self):
+        self.share_types_mock.find.side_effect = (
+            manila_exceptions.NoUniqueMatch
+        )
+
+        self.assertRaisesRegex(
+            exceptions.CommandError,
+            "More than one sharetype exists with the name 'default'",
+            share_types.find_share_type,
+            self.share_types_mock,
+            'default',
+        )
+
+        self.share_types_mock.get.assert_not_called()
+
+    def test_find_other_names_and_ids(self):
+        for name_or_id in (
+            'gold',
+            'Default',
+            '12345678-1234-1234-1234-123456789abc',
+        ):
+            with self.subTest(name_or_id=name_or_id):
+                with mock.patch.object(
+                    share_types.oscutils, 'find_resource'
+                ) as find_resource:
+                    result = share_types.find_share_type(
+                        self.share_types_mock, name_or_id
+                    )
+
+                    self.assertIs(find_resource.return_value, result)
+                    find_resource.assert_called_once_with(
+                        self.share_types_mock, name_or_id
+                    )
+
+
+class TestShareTypeDefaultLookup(TestShareType):
+    commands = (
+        (share_types.ShowShareType, ['default']),
+        (share_types.DeleteShareType, ['default']),
+        (share_types.SetShareType, ['default', '--name', 'renamed']),
+        (share_types.UnsetShareType, ['default', 'custom_spec']),
+    )
+
+    def test_commands_resolve_default_by_name(self):
+        self.set_share_api_version('2.50')
+        for command_class, args in self.commands:
+            with self.subTest(command=command_class.__name__):
+                self.share_types_mock.reset_mock()
+                named_type = fakes.FakeShareType.create_one_sharetype(
+                    attrs={'name': 'default', 'is_default': False},
+                    methods={
+                        'update': mock.Mock(),
+                        'unset_keys': mock.Mock(),
+                    },
+                )
+                self.share_types_mock.find.return_value = named_type
+                self.share_types_mock.get.return_value = (
+                    fakes.FakeShareType.create_one_sharetype(
+                        attrs={'name': 'gold', 'is_default': True}
+                    )
+                )
+                cmd = command_class(self.app, None)
+                parsed_args = self.check_parser(cmd, args, [])
+
+                result = cmd.take_action(parsed_args)
+
+                self.share_types_mock.find.assert_called_once_with(
+                    name='default'
+                )
+                self.share_types_mock.get.assert_not_called()
+                if command_class is share_types.ShowShareType:
+                    columns, data = result
+                    self.assertEqual(named_type.id, data[columns.index('id')])
+                elif command_class is share_types.DeleteShareType:
+                    self.share_types_mock.delete.assert_called_once_with(
+                        named_type
+                    )
+                elif command_class is share_types.SetShareType:
+                    named_type.update.assert_called_once_with(name='renamed')
+                else:
+                    named_type.unset_keys.assert_called_once_with(
+                        ['custom_spec']
+                    )
+
+    def test_commands_do_not_fall_back_to_configured_default(self):
+        for command_class, args in self.commands:
+            with self.subTest(command=command_class.__name__):
+                self.share_types_mock.reset_mock()
+                self.share_types_mock.find.side_effect = (
+                    manila_exceptions.NotFound(404)
+                )
+                cmd = command_class(self.app, None)
+                parsed_args = self.check_parser(cmd, args, [])
+
+                self.assertRaises(
+                    exceptions.CommandError, cmd.take_action, parsed_args
+                )
+
+                self.share_types_mock.find.assert_called_once_with(
+                    name='default'
+                )
+                self.share_types_mock.get.assert_not_called()
+                self.share_types_mock.delete.assert_not_called()
 
 
 class TestListShareType(TestShareType):
@@ -373,20 +620,20 @@ class TestListShareType(TestShareType):
     def test_share_type_list_extra_specs(self):
         self.set_share_api_version('2.43')
         parsed_args = self.check_parser(
-            self.cmd, ['--extra-specs', 'snapshot_support=True'], []
+            self.cmd, ['--extra-specs', 'snapshot_support=False'], []
         )
 
         self.cmd.take_action(parsed_args)
 
         self.share_types_mock.list.assert_called_once_with(
-            search_opts={'extra_specs': {'snapshot_support': 'True'}},
+            search_opts={'extra_specs': {'snapshot_support': 'False'}},
             show_all=False,
         )
 
     def test_share_type_list_extra_specs_old_version(self):
         self.set_share_api_version('2.42')
         parsed_args = self.check_parser(
-            self.cmd, ['--extra-specs', 'snapshot_support=True'], []
+            self.cmd, ['--extra-specs', 'snapshot_support=False'], []
         )
 
         self.assertRaisesRegex(

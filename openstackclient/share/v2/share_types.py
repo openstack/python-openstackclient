@@ -12,9 +12,11 @@
 
 import argparse
 import logging
-from typing import Any
+from typing import Any, cast
 
 from manilaclient import api_versions
+from manilaclient import exceptions as manila_exceptions
+from manilaclient.v2 import share_types as share_types_client
 from osc_lib import exceptions
 from osc_lib import utils as oscutils
 
@@ -36,6 +38,34 @@ ATTRIBUTES = [
 ]
 
 
+def find_share_type(
+    manager: share_types_client.ShareTypeManager, name_or_id: str
+) -> share_types_client.ShareType:
+    """Find a share type without treating its name as the default alias."""
+    if name_or_id != 'default':
+        return cast(
+            share_types_client.ShareType,
+            oscutils.find_resource(manager, name_or_id),
+        )
+
+    # GET /types/default returns the configured default, which need not be
+    # the share type whose name is literally 'default'.
+    try:
+        return cast(
+            share_types_client.ShareType,
+            manager.find(name=name_or_id),
+        )
+    except manila_exceptions.NotFound:
+        raise exceptions.CommandError(
+            _("No sharetype with a name or ID of '%s' exists.") % name_or_id
+        )
+    except manila_exceptions.NoUniqueMatch:
+        raise exceptions.CommandError(
+            _("More than one sharetype exists with the name '%s'.")
+            % name_or_id
+        )
+
+
 def format_share_type(
     share_type: Any, formatter: str = 'table'
 ) -> dict[str, Any]:
@@ -51,9 +81,10 @@ def format_share_type(
     populated from info['required_extra_specs']) rather than being
     inferred client-side.
     """
-    data: dict[str, Any] = share_type._info
+    data: dict[str, Any] = share_type._info.copy()
 
-    is_public = data.pop('share_type_access:is_public', None)
+    legacy_is_public = data.pop('os-share-type-access:is_public', None)
+    is_public = data.pop('share_type_access:is_public', legacy_is_public)
     data['visibility'] = 'public' if is_public else 'private'
 
     required_extra_specs = dict(share_type.required_extra_specs or {})
@@ -195,7 +226,14 @@ class CreateShareType(command.ShowOne):
                 )
             kwargs['description'] = parsed_args.description
 
-        kwargs['is_public'] = envvars.bool_from_str(parsed_args.public)
+        try:
+            kwargs['is_public'] = envvars.bool_from_str(
+                parsed_args.public, strict=True
+            )
+        except ValueError as e:
+            raise exceptions.CommandError(
+                f"Argument --public is not valid: {e}"
+            )
 
         extra_specs: dict[str, Any] = {}
         if parsed_args.extra_specs:
@@ -233,7 +271,7 @@ class CreateShareType(command.ShowOne):
 
         return (
             tuple(ATTRIBUTES),
-            tuple(data.get(a) for a in ATTRIBUTES),
+            tuple(data.get(a, '') for a in ATTRIBUTES),
         )
 
 
@@ -258,7 +296,7 @@ class DeleteShareType(command.Command):
 
         for share_type in parsed_args.share_types:
             try:
-                share_type_obj = oscutils.find_resource(
+                share_type_obj = find_share_type(
                     share_client.share_types, share_type
                 )
                 share_client.share_types.delete(share_type_obj)
@@ -333,7 +371,7 @@ class SetShareType(command.Command):
     def take_action(self, parsed_args: argparse.Namespace) -> None:
         share_client = self.app.client_manager.share
 
-        share_type = oscutils.find_resource(
+        share_type = find_share_type(
             share_client.share_types, parsed_args.share_type
         )
 
@@ -358,7 +396,21 @@ class SetShareType(command.Command):
                     "Setting visibility on share type "
                     "is only available with API microversion >= 2.50"
                 )
-            kwargs['is_public'] = envvars.bool_from_str(parsed_args.public)
+            try:
+                kwargs['is_public'] = envvars.bool_from_str(
+                    parsed_args.public, strict=True
+                )
+            except ValueError as e:
+                raise exceptions.CommandError(
+                    f"Argument --public is not valid: {e}"
+                )
+
+        # Validate all local input before making either update request.
+        extra_specs = {}
+        if parsed_args.extra_specs:
+            extra_specs = share_utils.extract_extra_specs(
+                extra_specs={}, specs_to_add=parsed_args.extra_specs
+            )
 
         if kwargs:
             try:
@@ -368,10 +420,7 @@ class SetShareType(command.Command):
                     f"Failed to update share type properties: {e}"
                 )
 
-        if parsed_args.extra_specs:
-            extra_specs = share_utils.extract_extra_specs(
-                extra_specs={}, specs_to_add=parsed_args.extra_specs
-            )
+        if extra_specs:
             try:
                 share_type.set_keys(extra_specs)
             except Exception as e:
@@ -403,7 +452,7 @@ class UnsetShareType(command.Command):
     def take_action(self, parsed_args: argparse.Namespace) -> None:
         share_client = self.app.client_manager.share
 
-        share_type = oscutils.find_resource(
+        share_type = find_share_type(
             share_client.share_types, parsed_args.share_type
         )
 
@@ -469,7 +518,9 @@ class ListShareType(command.Lister):
         ]
 
         columns = share_utils.format_column_headers(ATTRIBUTES)
-        data = (tuple(item.get(a) for a in ATTRIBUTES) for item in formatted)
+        data = (
+            tuple(item.get(a, '') for a in ATTRIBUTES) for item in formatted
+        )
 
         return (columns, data)
 
@@ -493,7 +544,7 @@ class ShowShareType(command.ShowOne):
     ) -> tuple[tuple[str, ...], tuple[Any, ...]]:
         share_client = self.app.client_manager.share
 
-        share_type = oscutils.find_resource(
+        share_type = find_share_type(
             share_client.share_types, parsed_args.share_type
         )
 
@@ -501,5 +552,5 @@ class ShowShareType(command.ShowOne):
 
         return (
             tuple(ATTRIBUTES),
-            tuple(data.get(a) for a in ATTRIBUTES),
+            tuple(data.get(a, '') for a in ATTRIBUTES),
         )

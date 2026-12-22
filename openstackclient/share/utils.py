@@ -84,14 +84,15 @@ def extract_extra_specs(
                 msg = f"Argument '{key}' value specified twice."
                 raise exceptions.CommandError(msg)
             elif key in bool_specs:
-                if envvars.bool_from_str(value):
-                    extra_specs[key] = value.capitalize()
-                else:
+                try:
+                    envvars.bool_from_str(value, strict=True)
+                except ValueError:
                     msg = (
                         f"Argument '{key}' is of boolean "
                         f"type and has invalid value: {value!s}"
                     )
                     raise exceptions.CommandError(msg)
+                extra_specs[key] = value.capitalize()
             else:
                 extra_specs[key] = value
     except ValueError:
