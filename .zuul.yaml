@@ -85,6 +85,13 @@
         Q_ML2_TENANT_NETWORK_TYPE: vxlan
         Q_ML2_PLUGIN_MECHANISM_DRIVERS: openvswitch
         SHARE_DRIVER: manila.tests.share.drivers.dummy.DummyDriver
+        # The dummy driver also needs a synthetic admin-network allocation.
+        MANILA_CONFIGURE_GROUPS: generic1,generic2,admin_network
+        MANILA_OPTGROUP_generic1_admin_network_config_group: admin_network
+        MANILA_OPTGROUP_generic2_admin_network_config_group: admin_network
+        MANILA_OPTGROUP_admin_network_network_api_class: manila.network.standalone_network_plugin.StandaloneNetworkPlugin
+        MANILA_OPTGROUP_admin_network_standalone_network_plugin_gateway: 198.51.100.1
+        MANILA_OPTGROUP_admin_network_standalone_network_plugin_mask: '24'
         MANILA_DEFAULT_SHARE_TYPE_EXTRA_SPECS: 'snapshot_support=True create_share_from_snapshot_support=True revert_to_snapshot_support=True mount_snapshot_support=True'
         MANILA_CONFIGURE_DEFAULT_TYPES: True
       devstack_plugins:
@@ -138,6 +145,7 @@
     required-projects:
       - openstack/cliff
       - openstack/keystoneauth
+      - openstack/manila
       - openstack/openstacksdk
       - openstack/osc-lib
       - openstack/python-openstackclient
