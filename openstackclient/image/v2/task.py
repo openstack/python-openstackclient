@@ -14,8 +14,10 @@ import argparse
 from collections.abc import Iterable, Sequence
 from typing import Any
 
+from openstack.image.v2 import image_tasks as _image_tasks
 from openstack.image.v2 import task as _task
 from osc_lib.cli import format_columns
+from osc_lib import exceptions
 from osc_lib import utils
 
 from openstackclient import command
@@ -89,11 +91,26 @@ class ShowTask(command.ShowOne):
 
 
 class ListTask(command.Lister):
-    _description = _('List tasks')
+    _description = _(
+        'List tasks. Use --image to list tasks associated with a specific '
+        'image through the image-scoped API rather than the legacy tasks '
+        'API. Image-scoped output includes ID, Message, Status, and Updated '
+        'At. The --type, --status, --sort-key, --sort-dir, --limit, --marker, '
+        'and --max-items options are not supported with --image.'
+    )
 
     def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
         parser = super().get_parser(prog_name)
 
+        parser.add_argument(
+            '--image',
+            metavar='<image>',
+            help=_(
+                'List tasks associated with this image (name or ID). '
+                'Requires an Image service supporting the image tasks API '
+                '(introduced in Image API v2.12).'
+            ),
+        )
         parser.add_argument(
             '--sort-key',
             metavar='<key>[:<field>]',
@@ -160,7 +177,29 @@ class ListTask(command.Lister):
                 # actually present on the command line
                 kwargs[attr] = val
 
-        data = image_client.tasks(**kwargs)
+        data: Iterable[_task.Task | _image_tasks.ImageTasks]
+        if parsed_args.image is not None:
+            unsupported = set(kwargs)
+            if parsed_args.max_items is not None:
+                unsupported.add('max_items')
+            if unsupported:
+                options = ', '.join(
+                    f"--{key.replace('_', '-')}" for key in sorted(unsupported)
+                )
+                msg = _(
+                    'The following options are not supported with --image: '
+                    '%(options)s'
+                ) % {'options': options}
+                raise exceptions.CommandError(msg)
+
+            image = image_client.find_image(
+                parsed_args.image, ignore_missing=False
+            )
+            data = image_client.image_tasks(image=image.id)
+            columns = ('id', 'message', 'status', 'updated_at')
+            column_headers = ('ID', 'Message', 'Status', 'Updated At')
+        else:
+            data = image_client.tasks(**kwargs)
 
         return (
             column_headers,

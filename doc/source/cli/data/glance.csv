@@ -17,7 +17,7 @@ image-show,image show,Describe a specific image.
 image-stage,image stage,Upload data for a specific image to staging.
 image-tag-delete,image unset --tag <tag>,Delete the tag associated with the given image.
 image-tag-update,image set --tag <tag>,Update an image with the given tag.
-image-tasks,,Get tasks associated with image.
+image-tasks,image task list --image <image>,Get tasks associated with image.
 image-update,image set,Update an existing image.
 image-upload,,Upload data for a specific image.
 import-info,image import info,Show available import methods from Glance.
