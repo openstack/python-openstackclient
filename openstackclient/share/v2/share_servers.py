@@ -16,7 +16,6 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from manilaclient import api_versions
-from manilaclient.common import constants
 from osc_lib.cli import parseractions
 
 from osc_lib import exceptions
@@ -341,12 +340,16 @@ class AdoptShareServer(command.ShowOne):
                 share_network, parsed_args.share_network_subnet
             ).id
 
+        kwargs = {}
+        if share_client.api_version >= api_versions.APIVersion("2.51"):
+            kwargs['share_network_subnet_id'] = share_network_subnet
+
         share_server = share_client.share_servers.manage(
             host=parsed_args.host,
             share_network_id=share_network,
             identifier=parsed_args.identifier,
             driver_options=parsed_args.driver_options,
-            share_network_subnet_id=share_network_subnet,
+            **kwargs,
         )
 
         if parsed_args.wait:
@@ -356,7 +359,9 @@ class AdoptShareServer(command.ShowOne):
                 success_status=['active'],
                 error_status=['manage_error', 'error'],
             ):
-                LOG.error(_("ERROR: Share server is in error state."))
+                raise exceptions.CommandError(
+                    _("Share server adoption failed: server is in error.")
+                )
 
             share_server = osc_utils.find_resource(
                 share_client.share_servers, share_server.id
@@ -471,11 +476,10 @@ class SetShareServer(command.Command):
             "--status",
             metavar="<status>",
             required=False,
-            default=constants.STATUS_ACTIVE,
+            default=None,
             help=_(
                 "Assign a status to the share server. Options "
-                "include: %s. If no state is provided, active will "
-                "be used."
+                "include: %s. If omitted, the status is unchanged."
             )
             % allowed_update_choices_str,
         )
@@ -495,7 +499,9 @@ class SetShareServer(command.Command):
                 "migration_driver_phase1_done, data_copying_starting, "
                 "data_copying_in_progress, data_copying_completing, "
                 "data_copying_completed, data_copying_cancelled, "
-                "data_copying_error."
+                "data_copying_error. Omit the value or specify 'none' to "
+                "clear the task state. Available only for microversion "
+                ">= 2.57."
             ),
         )
         return parser
@@ -509,6 +515,15 @@ class SetShareServer(command.Command):
             raise exceptions.CommandError(msg)
 
         share_client = self.app.client_manager.share
+
+        if (
+            parsed_args.task_state
+            and share_client.api_version < api_versions.APIVersion("2.57")
+        ):
+            raise exceptions.CommandError(
+                "Setting the task state of a share server is "
+                "only available with manila API version >= 2.57"
+            )
 
         share_server = osc_utils.find_resource(
             share_client.share_servers, parsed_args.share_server
@@ -527,12 +542,6 @@ class SetShareServer(command.Command):
                 )
 
         if parsed_args.task_state:
-            if share_client.api_version < api_versions.APIVersion("2.57"):
-                raise exceptions.CommandError(
-                    "Setting the task state of a share server is "
-                    "only available with manila API version >= 2.57"
-                )
-
             task_state = parsed_args.task_state
             if task_state.lower() == "none":
                 task_state = None

@@ -345,6 +345,7 @@ class TestListShareServer(TestShareServer):
 class TestAdoptShareServer(TestShareServer):
     def setUp(self):
         super().setUp()
+        self.set_share_api_version('2.51')
 
         self.share_network = (
             share_fakes.FakeShareNetwork.create_one_share_network()
@@ -403,6 +404,33 @@ class TestAdoptShareServer(TestShareServer):
             share_network_subnet_id=None,
         )
         self.assertIn('id', columns)
+
+    def test_adopt_before_subnet_microversion(self):
+        for version in ('2.49', '2.50'):
+            with self.subTest(api_version=version):
+                self.share_client.api_version = api_versions.APIVersion(
+                    version
+                )
+                self.share_servers_mock.reset_mock()
+                parsed_args = self.check_parser(
+                    self.cmd,
+                    [
+                        'myhost@backend',
+                        self.share_network.id,
+                        'fake-identifier',
+                    ],
+                    [],
+                )
+
+                columns, _data = self.cmd.take_action(parsed_args)
+
+                self.share_servers_mock.manage.assert_called_once_with(
+                    host='myhost@backend',
+                    share_network_id=self.share_network.id,
+                    identifier='fake-identifier',
+                    driver_options={},
+                )
+                self.assertIn('id', columns)
 
     def test_adopt_with_driver_options(self):
         arglist = [
@@ -484,7 +512,15 @@ class TestAdoptShareServer(TestShareServer):
         ) as mock_wait:
             columns, _data = self.cmd.take_action(parsed_args)
 
-        mock_wait.assert_called_once()
+        mock_wait.assert_called_once_with(
+            status_f=self.share_servers_mock.get,
+            res_id=self.share_server.id,
+            success_status=['active'],
+            error_status=['manage_error', 'error'],
+        )
+        self.share_servers_mock.get.assert_called_once_with(
+            self.share_server.id
+        )
         self.assertIn('id', columns)
 
     def test_adopt_with_wait_error(self):
@@ -499,10 +535,14 @@ class TestAdoptShareServer(TestShareServer):
         parsed_args = self.check_parser(self.cmd, arglist, verifylist)
 
         with mock.patch('osc_lib.utils.wait_for_status', return_value=False):
-            # Should not raise; command logs an error but still returns
-            columns, _data = self.cmd.take_action(parsed_args)
+            self.assertRaisesRegex(
+                exceptions.CommandError,
+                'Share server adoption failed',
+                self.cmd.take_action,
+                parsed_args,
+            )
 
-        self.assertIn('id', columns)
+        self.share_servers_mock.get.assert_not_called()
 
     def test_adopt_backend_details_excluded(self):
         self.share_server._info['backend_details'] = {'key': 'value'}
@@ -553,6 +593,7 @@ class TestAbandonShareServer(TestShareServer):
         self.assertIsNone(result)
 
     def test_abandon_multiple(self):
+        self.share_servers_mock.get.side_effect = self.share_servers
         arglist = [
             self.share_servers[0].id,
             self.share_servers[1].id,
@@ -567,8 +608,33 @@ class TestAbandonShareServer(TestShareServer):
         parsed_args = self.check_parser(self.cmd, arglist, verifylist)
         result = self.cmd.take_action(parsed_args)
 
-        self.assertEqual(2, self.share_servers_mock.unmanage.call_count)
+        self.assertEqual(
+            [mock.call(server) for server in self.share_servers],
+            self.share_servers_mock.unmanage.call_args_list,
+        )
         self.assertIsNone(result)
+
+    def test_abandon_partial_failure(self):
+        self.share_servers_mock.get.side_effect = self.share_servers
+        self.share_servers_mock.unmanage.side_effect = [
+            exceptions.CommandError('abandon failed'),
+            None,
+        ]
+        parsed_args = self.check_parser(
+            self.cmd, [server.id for server in self.share_servers], []
+        )
+
+        self.assertRaisesRegex(
+            exceptions.CommandError,
+            'Failed to abandon 1 of 2 servers',
+            self.cmd.take_action,
+            parsed_args,
+        )
+
+        self.assertEqual(
+            [mock.call(server) for server in self.share_servers],
+            self.share_servers_mock.unmanage.call_args_list,
+        )
 
     def test_abandon_with_force(self):
         arglist = [self.share_servers[0].id, '--force']
@@ -650,6 +716,68 @@ class TestSetShareServer(TestShareServer):
             verifylist,
         )
 
+    def test_set_without_properties(self):
+        parsed_args = self.check_parser(self.cmd, [self.share_server.id], [])
+
+        self.assertRaisesRegex(
+            exceptions.CommandError,
+            'A status or a task state should be provided',
+            self.cmd.take_action,
+            parsed_args,
+        )
+
+        self.share_servers_mock.get.assert_not_called()
+        self.share_servers_mock.reset_state.assert_not_called()
+        self.share_servers_mock.reset_task_state.assert_not_called()
+
+    def test_set_status_and_task_state(self):
+        self.share_client.api_version = api_versions.APIVersion('2.57')
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                self.share_server.id,
+                '--status',
+                'error',
+                '--task-state',
+                'migration_error',
+            ],
+            [],
+        )
+
+        self.cmd.take_action(parsed_args)
+
+        self.share_servers_mock.reset_state.assert_called_once_with(
+            self.share_server, 'error'
+        )
+        self.share_servers_mock.reset_task_state.assert_called_once_with(
+            self.share_server, 'migration_error'
+        )
+
+    def test_set_status_and_task_state_unsupported_microversion(self):
+        self.share_client.api_version = api_versions.APIVersion('2.56')
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                self.share_server.id,
+                '--status',
+                'error',
+                '--task-state',
+                'migration_error',
+            ],
+            [],
+        )
+
+        self.assertRaisesRegex(
+            exceptions.CommandError,
+            'only available with manila API version >= 2.57',
+            self.cmd.take_action,
+            parsed_args,
+        )
+
+        self.share_servers_mock.get.assert_not_called()
+        self.share_servers_mock.reset_state.assert_not_called()
+        self.share_servers_mock.reset_task_state.assert_not_called()
+
     def test_set_status(self):
         arglist = [self.share_server.id, '--status', 'active']
         verifylist = [
@@ -718,6 +846,7 @@ class TestSetShareServer(TestShareServer):
         self.share_servers_mock.reset_task_state.assert_called_once_with(
             self.share_server, 'migration_starting'
         )
+        self.share_servers_mock.reset_state.assert_not_called()
 
     def test_set_task_state_without_value(self):
         self.share_client.api_version = api_versions.APIVersion('2.57')
@@ -730,6 +859,7 @@ class TestSetShareServer(TestShareServer):
         self.share_servers_mock.reset_task_state.assert_called_once_with(
             self.share_server, None
         )
+        self.share_servers_mock.reset_state.assert_not_called()
 
     def test_set_task_state_without_value_unsupported_microversion(self):
         self.share_client.api_version = api_versions.APIVersion('2.56')
@@ -758,6 +888,7 @@ class TestSetShareServer(TestShareServer):
         self.share_servers_mock.reset_task_state.assert_called_once_with(
             self.share_server, None
         )
+        self.share_servers_mock.reset_state.assert_not_called()
 
     def test_set_task_state_unsupported_microversion(self):
         self.share_client.api_version = api_versions.APIVersion("2.56")
