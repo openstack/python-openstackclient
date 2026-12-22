@@ -71,7 +71,7 @@ class TestListShareNetwork(TestShareNetwork):
                 'segmentation_id': None,
                 'cidr': None,
                 'ip_version': None,
-                'security_service': None,
+                'security_service_id': None,
                 'name~': None,
                 'description~': None,
                 'description': None,
@@ -89,6 +89,45 @@ class TestListShareNetwork(TestShareNetwork):
 
         call_args = self.share_networks_mock.list.call_args[1]['search_opts']
         self.assertEqual(sn.name, call_args['name'])
+
+    def test_list_with_security_service_id_filter(self):
+        service = (
+            share_fakes.FakeShareSecurityService.create_fake_security_service()
+        )
+        self.security_services_mock.get.return_value = service
+        parsed_args = self.check_parser(
+            self.cmd, ['--security-service', service.id], []
+        )
+
+        self.cmd.take_action(parsed_args)
+
+        self.security_services_mock.get.assert_called_once_with(service.id)
+        search_opts = self.share_networks_mock.list.call_args.kwargs[
+            'search_opts'
+        ]
+        self.assertEqual(service.id, search_opts['security_service_id'])
+        self.assertNotIn('security_service', search_opts)
+
+    def test_list_with_security_service_name_filter(self):
+        service = (
+            share_fakes.FakeShareSecurityService.create_fake_security_service()
+        )
+        self.security_services_mock.get.side_effect = Exception('not found')
+        self.security_services_mock.find.return_value = service
+        parsed_args = self.check_parser(
+            self.cmd, ['--security-service', service.name], []
+        )
+
+        self.cmd.take_action(parsed_args)
+
+        self.security_services_mock.find.assert_called_once_with(
+            name=service.name
+        )
+        search_opts = self.share_networks_mock.list.call_args.kwargs[
+            'search_opts'
+        ]
+        self.assertEqual(service.id, search_opts['security_service_id'])
+        self.assertNotIn('security_service', search_opts)
 
     def test_list_with_ip_version_filter(self):
         arglist = ['--ip-version', '4']
@@ -487,6 +526,18 @@ class TestSetShareNetwork(TestShareNetwork):
         )
         self.assertIsNone(result)
 
+    def test_set_name_old_microversion(self):
+        self.set_share_api_version('2.62')
+        parsed_args = self.check_parser(
+            self.cmd, [self.share_network.id, '--name', 'new-name'], []
+        )
+
+        self.cmd.take_action(parsed_args)
+
+        self.share_networks_mock.update.assert_called_once_with(
+            self.share_network, name='new-name'
+        )
+
     def test_set_description(self):
         arglist = [
             self.share_network.id,
@@ -584,6 +635,109 @@ class TestSetShareNetwork(TestShareNetwork):
             self.share_network, fake_ss
         )
         self.assertIsNone(result)
+
+    def test_set_current_security_service_without_new_service(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                self.share_network.id,
+                '--current-security-service',
+                'current-service',
+                '--name',
+                'new-name',
+                '--status',
+                'active',
+            ],
+            [],
+        )
+
+        self.assertRaisesRegex(
+            exceptions.CommandError,
+            '--current-security-service requires --new-security-service',
+            self.cmd.take_action,
+            parsed_args,
+        )
+
+        self.share_networks_mock.update.assert_not_called()
+        self.share_networks_mock.reset_state.assert_not_called()
+        self.security_services_mock.get.assert_not_called()
+
+    def test_set_restart_check_without_new_security_service(self):
+        parsed_args = self.check_parser(
+            self.cmd, [self.share_network.id, '--restart-check'], []
+        )
+
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+
+        self.share_networks_mock.add_security_service.assert_not_called()
+        self.share_networks_mock.update_share_network_security_service.assert_not_called()
+
+    def test_set_restart_check_old_microversion(self):
+        self.set_share_api_version('2.62')
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                self.share_network.id,
+                '--restart-check',
+                '--new-security-service',
+                'new-service',
+            ],
+            [],
+        )
+
+        self.assertRaises(
+            exceptions.CommandError, self.cmd.take_action, parsed_args
+        )
+
+        self.share_networks_mock.add_security_service.assert_not_called()
+        self.share_networks_mock.add_security_service_check.assert_not_called()
+
+    def _test_restart_security_service_check(self, replace=False):
+        self.set_share_api_version('2.63')
+        new_service = (
+            share_fakes.FakeShareSecurityService.create_fake_security_service()
+        )
+        current_service = (
+            share_fakes.FakeShareSecurityService.create_fake_security_service()
+        )
+        self.security_services_mock.get.side_effect = [
+            new_service,
+            current_service,
+        ]
+        arglist = [
+            self.share_network.id,
+            '--new-security-service',
+            new_service.id,
+            '--restart-check',
+        ]
+        if replace:
+            arglist.extend(['--current-security-service', current_service.id])
+            check = self.share_networks_mock.update_share_network_security_service_check
+            expected_args = (
+                self.share_network,
+                current_service,
+                new_service,
+            )
+        else:
+            check = self.share_networks_mock.add_security_service_check
+            expected_args = (self.share_network, new_service)
+        check.return_value = (None, {'compatible': True})
+        parsed_args = self.check_parser(self.cmd, arglist, [])
+
+        result = self.cmd.take_action(parsed_args)
+
+        check.assert_called_once_with(*expected_args, reset_operation=True)
+        self.share_networks_mock.add_security_service.assert_not_called()
+        self.share_networks_mock.update_share_network_security_service.assert_not_called()
+        self.assertIsNone(result)
+
+    def test_set_add_security_service_restart_check(self):
+        self._test_restart_security_service_check()
+
+    def test_set_update_security_service_restart_check(self):
+        self._test_restart_security_service_check(replace=True)
 
     def test_set_check_only_without_new_security_service(self):
         arglist = [

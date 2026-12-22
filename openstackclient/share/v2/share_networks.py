@@ -185,6 +185,12 @@ class ListShareNetwork(command.Lister):
         if parsed_args.all_projects:
             columns.append('Project ID')
 
+        security_service_id = None
+        if parsed_args.security_service:
+            security_service_id = oscutils.find_resource(
+                share_client.security_services, parsed_args.security_service
+            ).id
+
         search_opts = {
             'all_tenants': all_tenants,
             'project_id': project_id,
@@ -197,7 +203,7 @@ class ListShareNetwork(command.Lister):
             'segmentation_id': parsed_args.segmentation_id,
             'cidr': parsed_args.cidr,
             'ip_version': parsed_args.ip_version,
-            'security_service': parsed_args.security_service,
+            'security_service_id': security_service_id,
         }
 
         if share_client.api_version >= api_versions.APIVersion("2.36"):
@@ -533,8 +539,8 @@ class SetShareNetwork(command.Command):
             action='store_true',
             help=_(
                 "Restart a dry-run of a security service replacement "
-                "when check results are stale. Available only for "
-                "microversion >= 2.63."
+                "when check results are stale. Implies --check-only. "
+                "Available only for microversion >= 2.63."
             ),
         )
         return parser
@@ -565,7 +571,19 @@ class SetShareNetwork(command.Command):
                     f"API microversions >= 2.63."
                 )
 
-        if parsed_args.check_only or parsed_args.restart_check:
+        if (
+            parsed_args.current_security_service
+            and not parsed_args.new_security_service
+        ):
+            raise exceptions.CommandError(
+                _(
+                    "--current-security-service requires "
+                    "--new-security-service."
+                )
+            )
+
+        check_only = parsed_args.check_only or parsed_args.restart_check
+        if check_only:
             if not parsed_args.new_security_service:
                 raise exceptions.CommandError(
                     _(
@@ -621,7 +639,7 @@ class SetShareNetwork(command.Command):
 
         if new_security_service and not current_security_service:
             try:
-                if parsed_args.check_only:
+                if check_only:
                     check_result = (
                         share_client.share_networks.add_security_service_check(
                             share_network,
@@ -665,7 +683,7 @@ class SetShareNetwork(command.Command):
 
         if new_security_service and current_security_service:
             try:
-                if parsed_args.check_only:
+                if check_only:
                     check_result = share_client.share_networks.update_share_network_security_service_check(  # noqa: E501
                         share_network,
                         current_security_service,
