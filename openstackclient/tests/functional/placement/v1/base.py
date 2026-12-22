@@ -10,6 +10,8 @@
 # License for the specific language governing permissions and limitations
 # under the License.
 
+import uuid
+
 from tempest.lib import exceptions
 
 from openstackclient.tests.functional import base
@@ -61,6 +63,66 @@ class BaseTestCase(base.TestCase):
                 and 'no resource provider' not in message
             ):
                 raise
+
+    def resource_provider_create(self, name='', parent_provider_uuid=None):
+        if not name:
+            name = RP_PREFIX + uuid.uuid4().hex
+
+        to_exec = 'resource provider create ' + name
+        if parent_provider_uuid is not None:
+            to_exec += ' --parent-provider ' + parent_provider_uuid
+        provider_uuid = str(uuid.uuid4())
+        to_exec += ' --uuid ' + provider_uuid
+        # Register before the request: even an HTTP failure can happen after
+        # the server has committed the new resource.
+        self.addCleanup(
+            self._cleanup, 'resource provider delete ' + provider_uuid
+        )
+        return self.openstack(to_exec, parse_output=True)
+
+    def resource_provider_set(self, uuid, name, parent_provider_uuid=None):
+        to_exec = 'resource provider set ' + uuid + ' --name ' + name
+        if parent_provider_uuid is not None:
+            to_exec += ' --parent-provider ' + parent_provider_uuid
+        return self.openstack(to_exec, parse_output=True)
+
+    def resource_provider_show(self, uuid, allocations=False):
+        cmd = 'resource provider show ' + uuid
+        if allocations:
+            cmd = cmd + ' --allocations'
+
+        return self.openstack(cmd, parse_output=True)
+
+    def resource_provider_list(
+        self,
+        uuid=None,
+        name=None,
+        resources=None,
+        in_tree=None,
+        required=None,
+        forbidden=None,
+        member_of=None,
+    ):
+        to_exec = 'resource provider list'
+        if uuid:
+            to_exec += ' --uuid ' + uuid
+        if name:
+            to_exec += ' --name ' + name
+        if resources:
+            to_exec += ' ' + ' '.join(f'--resource {r}' for r in resources)
+        if in_tree:
+            to_exec += ' --in-tree ' + in_tree
+        if required:
+            to_exec += ' ' + ' '.join(f'--required {t}' for t in required)
+        if forbidden:
+            to_exec += ' ' + ' '.join(f'--forbidden {f}' for f in forbidden)
+        if member_of:
+            to_exec += ' ' + ' '.join([f'--member-of {m}' for m in member_of])
+
+        return self.openstack(to_exec, parse_output=True)
+
+    def resource_provider_delete(self, uuid):
+        return self.openstack('resource provider delete ' + uuid)
 
     def resource_class_list(self):
         return self.openstack('resource class list', parse_output=True)
