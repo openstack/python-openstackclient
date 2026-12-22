@@ -1496,6 +1496,37 @@ class TestProjectSet(identity_fakes.TestIdentity):
         )
         self.assertIsNone(result)
 
+    def test_project_replace_tags(self):
+        parsed_args = self.check_parser(
+            self.cmd, ['--clear-tags', '--tag', 'new', self.project.id], []
+        )
+        self.cmd.take_action(parsed_args)
+        self.identity_sdk_client.update_project.assert_called_once_with(
+            self.project.id, tags=['new']
+        )
+
+    def test_project_remove_and_add_tags(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            ['--remove-tag', 'tag1', '--tag', 'new', self.project.id],
+            [],
+        )
+        self.cmd.take_action(parsed_args)
+        self.identity_sdk_client.update_project.assert_called_once_with(
+            self.project.id, tags=['new', 'tag2', 'tag3']
+        )
+
+    def test_project_add_and_remove_same_tag(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            ['--tag', 'tag1', '--remove-tag', 'tag1', self.project.id],
+            [],
+        )
+        self.cmd.take_action(parsed_args)
+        self.identity_sdk_client.update_project.assert_called_once_with(
+            self.project.id, tags=['tag1', 'tag2', 'tag3']
+        )
+
     def test_project_remove_tags(self):
         arglist = [
             '--remove-tag',
