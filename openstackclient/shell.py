@@ -44,9 +44,14 @@ IGNORED_MODULES = (
     'neutronclient.osc.v2.vpnaas',
     'cyborgclient.osc.v2',
     'osc_placement.resources.resource_class',
-    # FIXME(stephenfin): these are ignored temporarily while we complete
-    # implementation. These should be dropped once completed.
-    'openstackclient.share.v2',
+    'manilaclient.osc.v2.messages',
+    'manilaclient.osc.v2.resource_locks',
+    'manilaclient.osc.v2.security_services',
+    'manilaclient.osc.v2.services',
+    'manilaclient.osc.v2.share_group_snapshots',
+    'manilaclient.osc.v2.share_group_type_access',
+    'manilaclient.osc.v2.share_group_types',
+    'manilaclient.osc.v2.share_groups',
 )
 
 
