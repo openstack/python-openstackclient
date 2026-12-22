@@ -225,3 +225,44 @@ class ClearCachedImage(command.Command):
             msg = _("Failed to clear image cache")
             LOG.error(msg)
             raise exceptions.CommandError(msg)
+
+
+class CleanCachedImage(command.Command):
+    _description = _("Clean invalid and stalled cached images")
+
+    def take_action(self, parsed_args: argparse.Namespace) -> None:
+        image_client = self.app.client_manager.image
+
+        try:
+            image_client.clean_cache()
+        except Exception as e:
+            msg = _("Failed to clean image cache: %s") % e
+            LOG.error(msg)
+            raise exceptions.CommandError(msg)
+
+
+class PruneCachedImage(command.ShowOne):
+    _description = _("Prune cached images to reduce cache size")
+
+    def take_action(
+        self, parsed_args: argparse.Namespace
+    ) -> tuple[Sequence[str], Iterable[Any]]:
+        image_client = self.app.client_manager.image
+
+        try:
+            result = image_client.prune_cache()
+        except Exception as e:
+            msg = _("Failed to prune image cache: %s") % e
+            LOG.error(msg)
+            raise exceptions.CommandError(msg)
+
+        columns = [
+            'total_files_pruned',
+            'total_bytes_pruned',
+        ]
+        column_headers = [
+            'Total Files Pruned',
+            'Total Bytes Pruned',
+        ]
+        data = utils.get_dict_properties(result, columns)
+        return (column_headers, data)
