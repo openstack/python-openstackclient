@@ -25,3 +25,9 @@ resource provider
 
 .. autoprogram-cliff:: openstack.placement.v1
    :command: resource provider delete
+
+resource provider aggregate
+---------------------------
+
+.. autoprogram-cliff:: openstack.placement.v1
+   :command: resource provider aggregate *
