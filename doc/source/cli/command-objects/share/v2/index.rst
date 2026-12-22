@@ -67,6 +67,13 @@ share server
    :command: share server show
 
 
+share server migration
+----------------------
+
+.. autoprogram-cliff:: openstack.share.v2
+   :command: share server migration *
+
+
 share service
 -------------
 

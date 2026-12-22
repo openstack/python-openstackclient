@@ -16,6 +16,7 @@ from collections.abc import Iterable, Sequence
 from typing import Any
 
 from manilaclient import api_versions
+from osc_lib.cli import format_columns
 from osc_lib.cli import parseractions
 
 from osc_lib import exceptions
@@ -555,3 +556,201 @@ class SetShareServer(command.Command):
                 raise exceptions.CommandError(
                     _("Failed to update share server task state")
                 )
+
+
+class ShareServerMigrationCancel(command.Command):
+    """Cancel share server migration (Admin only, Experimental)."""
+
+    _description = _("Cancels migration of a given share server when copying")
+
+    def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
+        parser = super().get_parser(prog_name)
+        parser.add_argument(
+            'share_server',
+            metavar='<share-server>',
+            help=_('ID of share server to cancel migration.'),
+        )
+        return parser
+
+    def take_action(self, parsed_args: argparse.Namespace) -> None:
+        share_client = self.app.client_manager.share
+        if share_client.api_version < api_versions.APIVersion("2.57"):
+            raise exceptions.CommandError(
+                "Share Server Migration cancel is only available "
+                "with manila API version >= 2.57"
+            )
+        share_server = osc_utils.find_resource(
+            share_client.share_servers, parsed_args.share_server
+        )
+        share_server.migration_cancel()
+
+
+class ShareServerMigrationComplete(command.Command):
+    """Completes migration for a share server (Admin only, Experimental)."""
+
+    _description = _("Completes migration for a given share server")
+
+    def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
+        parser = super().get_parser(prog_name)
+        parser.add_argument(
+            'share_server',
+            metavar='<share-server>',
+            help=_('ID of share server to complete migration.'),
+        )
+        return parser
+
+    def take_action(self, parsed_args: argparse.Namespace) -> None:
+        share_client = self.app.client_manager.share
+        if share_client.api_version < api_versions.APIVersion("2.57"):
+            raise exceptions.CommandError(
+                "Share Server Migration complete is only available "
+                "with manila API version >= 2.57"
+            )
+        share_server = osc_utils.find_resource(
+            share_client.share_servers, parsed_args.share_server
+        )
+        share_server.migration_complete()
+
+
+class ShareServerMigrationShow(command.ShowOne):
+    """Show share server migration progress (Admin only, Experimental)."""
+
+    _description = _(
+        "Gets migration progress of a given share server when copying"
+    )
+
+    def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
+        parser = super().get_parser(prog_name)
+        parser.add_argument(
+            'share_server',
+            metavar='<share-server>',
+            help=_('ID of share server to show migration progress for.'),
+        )
+        return parser
+
+    def take_action(
+        self, parsed_args: argparse.Namespace
+    ) -> tuple[tuple[str, ...], tuple[Any, ...]]:
+        share_client = self.app.client_manager.share
+        if share_client.api_version < api_versions.APIVersion("2.57"):
+            raise exceptions.CommandError(
+                "Share Server Migration show is only available "
+                "with manila API version >= 2.57"
+            )
+        # The source server may have been deleted after migration completed.
+        # Query progress directly rather than looking up the server first.
+        result = share_client.share_servers.migration_get_progress(
+            parsed_args.share_server
+        )
+        return self.dict2columns(result)
+
+
+class ShareServerMigrationStart(command.ShowOne):
+    """Migrates share server to a new host (Admin only, Experimental)."""
+
+    _description = _("Migrates share server to a new host.")
+
+    def get_parser(self, prog_name: str) -> argparse.ArgumentParser:
+        parser = super().get_parser(prog_name)
+        parser.add_argument(
+            'share_server',
+            metavar='<share-server>',
+            help=_('ID of share server to start migration.'),
+        )
+        parser.add_argument(
+            'host',
+            metavar='<host@backend>',
+            help=_(
+                "Destination to migrate the share server to. Use "
+                "the format '<node_hostname>@<backend_name>'."
+            ),
+        )
+        parser.add_argument(
+            '--preserve-snapshots',
+            metavar='<True|False>',
+            choices=['True', 'False'],
+            required=True,
+            help=_(
+                "Set to True if snapshots must be preserved at "
+                "the migration destination."
+            ),
+        )
+        parser.add_argument(
+            '--writable',
+            metavar='<True|False>',
+            choices=['True', 'False'],
+            required=True,
+            help=_(
+                "Enforces migration to keep all its shares writable "
+                "while contents are being moved."
+            ),
+        )
+        parser.add_argument(
+            '--nondisruptive',
+            metavar='<True|False>',
+            choices=['True', 'False'],
+            required=True,
+            help=_("Enforces migration to be nondisruptive."),
+        )
+        parser.add_argument(
+            '--new-share-network',
+            metavar='<new-share-network>',
+            required=False,
+            default=None,
+            help=_(
+                'Specify a new share network for the share server. Do not '
+                'specify this parameter if the migrating share server has '
+                'to be retained within its current share network.'
+            ),
+        )
+        parser.add_argument(
+            '--check-only',
+            action='store_true',
+            default=False,
+            help=_("Run a dry-run of the share server migration."),
+        )
+        return parser
+
+    def take_action(
+        self, parsed_args: argparse.Namespace
+    ) -> tuple[tuple[str, ...], tuple[Any, ...]]:
+        share_client = self.app.client_manager.share
+        if share_client.api_version < api_versions.APIVersion("2.57"):
+            raise exceptions.CommandError(
+                "Share Server Migration is only available "
+                "with manila API version >= 2.57"
+            )
+        share_server = osc_utils.find_resource(
+            share_client.share_servers, parsed_args.share_server
+        )
+
+        new_share_net_id = None
+        if parsed_args.new_share_network:
+            new_share_net_id = osc_utils.find_resource(
+                share_client.share_networks, parsed_args.new_share_network
+            ).id
+
+        if parsed_args.check_only:
+            result = share_server.migration_check(
+                parsed_args.host,
+                parsed_args.writable,
+                parsed_args.nondisruptive,
+                parsed_args.preserve_snapshots,
+                new_share_net_id,
+            )
+            data = {
+                key: format_columns.DictColumn(value)
+                if isinstance(value, dict)
+                else value
+                for key, value in result.items()
+            }
+            return self.dict2columns(data)
+
+        share_server.migration_start(
+            parsed_args.host,
+            parsed_args.writable,
+            parsed_args.nondisruptive,
+            parsed_args.preserve_snapshots,
+            new_share_net_id,
+        )
+        return (), ()

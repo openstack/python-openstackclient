@@ -14,6 +14,7 @@ from unittest import mock
 
 from manilaclient import api_versions
 
+from osc_lib.cli import format_columns
 from osc_lib import exceptions
 
 from openstackclient.share.v2 import share_servers
@@ -908,3 +909,224 @@ class TestSetShareServer(TestShareServer):
         self.assertRaises(
             exceptions.CommandError, self.cmd.take_action, parsed_args
         )
+
+
+class TestShareServerMigrationActions(TestShareServer):
+    def setUp(self):
+        super().setUp()
+        self.set_share_api_version('2.57')
+        self.share_server = share_fakes.FakeShareServer.create_one_server(
+            methods={'migration_cancel': None, 'migration_complete': None}
+        )
+        self.share_servers_mock.get.return_value = self.share_server
+
+    def test_actions(self):
+        for command_class, method in (
+            (share_servers.ShareServerMigrationCancel, 'migration_cancel'),
+            (share_servers.ShareServerMigrationComplete, 'migration_complete'),
+        ):
+            with self.subTest(method=method):
+                cmd = command_class(self.app, None)
+                parsed_args = self.check_parser(
+                    cmd,
+                    [self.share_server.id],
+                    [('share_server', self.share_server.id)],
+                )
+                self.assertIsNone(cmd.take_action(parsed_args))
+                getattr(self.share_server, method).assert_called_once_with()
+
+    def test_unsupported_microversion(self):
+        self.set_share_api_version('2.56')
+        for command_class in (
+            share_servers.ShareServerMigrationCancel,
+            share_servers.ShareServerMigrationComplete,
+            share_servers.ShareServerMigrationShow,
+        ):
+            with self.subTest(command=command_class):
+                cmd = command_class(self.app, None)
+                parsed_args = self.check_parser(
+                    cmd, [self.share_server.id], []
+                )
+                self.assertRaisesRegex(
+                    exceptions.CommandError,
+                    '2.57',
+                    cmd.take_action,
+                    parsed_args,
+                )
+        self.share_servers_mock.get.assert_not_called()
+        self.share_servers_mock.migration_get_progress.assert_not_called()
+        self.share_server.migration_cancel.assert_not_called()
+        self.share_server.migration_complete.assert_not_called()
+
+    def test_missing_args(self):
+        for command_class in (
+            share_servers.ShareServerMigrationCancel,
+            share_servers.ShareServerMigrationComplete,
+            share_servers.ShareServerMigrationShow,
+            share_servers.ShareServerMigrationStart,
+        ):
+            with self.subTest(command=command_class):
+                cmd = command_class(self.app, None)
+                self.assertRaises(
+                    test_utils.ParserException,
+                    self.check_parser,
+                    cmd,
+                    [],
+                    [],
+                )
+
+    def test_show(self):
+        cmd = share_servers.ShareServerMigrationShow(self.app, None)
+        progress = {
+            'total_progress': 100,
+            'task_state': 'migration_success',
+            'destination_share_server_id': 'destination-id',
+        }
+        self.share_servers_mock.migration_get_progress.return_value = progress
+        # A completed migration can have a deleted source server.
+        self.share_servers_mock.get.side_effect = exceptions.NotFound(404)
+        parsed_args = self.check_parser(cmd, [self.share_server.id], [])
+        columns, data = cmd.take_action(parsed_args)
+        self.assertEqual(progress, dict(zip(columns, data)))
+        self.share_servers_mock.migration_get_progress.assert_called_once_with(
+            self.share_server.id
+        )
+        self.share_servers_mock.get.assert_not_called()
+
+
+class TestShareServerMigrationStart(TestShareServer):
+    def setUp(self):
+        super().setUp()
+        self.set_share_api_version('2.57')
+        self.share_server = share_fakes.FakeShareServer.create_one_server(
+            methods={'migration_start': None, 'migration_check': None}
+        )
+        self.share_servers_mock.get.return_value = self.share_server
+        self.share_network = (
+            share_fakes.FakeShareNetwork.create_one_share_network()
+        )
+        self.share_networks_mock.get.return_value = self.share_network
+        self.cmd = share_servers.ShareServerMigrationStart(self.app, None)
+        self.args = [
+            self.share_server.id,
+            'host@backend',
+            '--preserve-snapshots',
+            'True',
+            '--writable',
+            'True',
+            '--nondisruptive',
+            'False',
+        ]
+
+    def test_start(self):
+        parsed_args = self.check_parser(self.cmd, self.args, [])
+        self.assertEqual(((), ()), self.cmd.take_action(parsed_args))
+        self.share_server.migration_start.assert_called_once_with(
+            'host@backend', 'True', 'False', 'True', None
+        )
+        self.share_server.migration_check.assert_not_called()
+        self.share_networks_mock.get.assert_not_called()
+
+    def test_start_with_new_share_network(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [*self.args, '--new-share-network', self.share_network.name],
+            [('new_share_network', self.share_network.name)],
+        )
+        self.assertEqual(((), ()), self.cmd.take_action(parsed_args))
+        self.share_networks_mock.get.assert_called_once_with(
+            self.share_network.name
+        )
+        self.share_server.migration_start.assert_called_once_with(
+            'host@backend', 'True', 'False', 'True', self.share_network.id
+        )
+
+    def test_check_only(self):
+        result = {
+            'compatible': False,
+            'requested_capabilities': {'writable': 'True'},
+            'supported_capabilities': {'writable': False},
+        }
+        self.share_server.migration_check.return_value = result
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                *self.args,
+                '--check-only',
+                '--new-share-network',
+                self.share_network.id,
+            ],
+            [('check_only', True)],
+        )
+        columns, data = self.cmd.take_action(parsed_args)
+        info = dict(zip(columns, data))
+        self.assertFalse(info['compatible'])
+        for key in ('requested_capabilities', 'supported_capabilities'):
+            self.assertIsInstance(info[key], format_columns.DictColumn)
+            self.assertEqual(result[key], info[key].machine_readable())
+        self.share_server.migration_check.assert_called_once_with(
+            'host@backend', 'True', 'False', 'True', self.share_network.id
+        )
+        self.share_server.migration_start.assert_not_called()
+        # Formatting must not modify the client's response.
+        self.assertIsInstance(result['requested_capabilities'], dict)
+
+    def test_check_only_empty_result(self):
+        self.share_server.migration_check.return_value = {}
+        parsed_args = self.check_parser(
+            self.cmd, [*self.args, '--check-only'], []
+        )
+        self.assertEqual(((), ()), self.cmd.take_action(parsed_args))
+        self.share_server.migration_check.assert_called_once_with(
+            'host@backend', 'True', 'False', 'True', None
+        )
+        self.share_server.migration_start.assert_not_called()
+
+    def test_unsupported_microversion(self):
+        self.set_share_api_version('2.56')
+        parsed_args = self.check_parser(self.cmd, self.args, [])
+        self.assertRaisesRegex(
+            exceptions.CommandError,
+            '2.57',
+            self.cmd.take_action,
+            parsed_args,
+        )
+        self.share_servers_mock.get.assert_not_called()
+        self.share_networks_mock.get.assert_not_called()
+        self.share_server.migration_start.assert_not_called()
+        self.share_server.migration_check.assert_not_called()
+
+    def test_required_options(self):
+        for option in (
+            '--preserve-snapshots',
+            '--writable',
+            '--nondisruptive',
+        ):
+            with self.subTest(option=option):
+                args = list(self.args)
+                index = args.index(option)
+                del args[index : index + 2]
+                self.assertRaises(
+                    test_utils.ParserException,
+                    self.check_parser,
+                    self.cmd,
+                    args,
+                    [],
+                )
+
+    def test_invalid_boolean(self):
+        for option in (
+            '--preserve-snapshots',
+            '--writable',
+            '--nondisruptive',
+        ):
+            with self.subTest(option=option):
+                args = list(self.args)
+                args[args.index(option) + 1] = 'invalid'
+                self.assertRaises(
+                    test_utils.ParserException,
+                    self.check_parser,
+                    self.cmd,
+                    args,
+                    [],
+                )
