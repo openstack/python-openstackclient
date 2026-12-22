@@ -481,6 +481,15 @@ class TestVolumeAttachmentList(volume_fakes.TestVolume):
 
         self.cmd = volume_attachment.ListVolumeAttachment(self.app, None)
 
+    def test_volume_attachment_list_help_omits_missing_filters_option(self):
+        parser = self.cmd.get_parser('volume attachment list')
+        help_text = parser.format_help()
+
+        self.assertNotIn('--filters', help_text)
+        self.assertIn('--volume-id', help_text)
+        self.assertIn('--server-id', help_text)
+        self.assertIn('--status', help_text)
+
     def test_volume_attachment_list(self):
         self.set_volume_api_version('3.27')
 

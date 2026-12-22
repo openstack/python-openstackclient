@@ -29,11 +29,6 @@ from openstackclient.identity import common as identity_common
 
 LOG = logging.getLogger(__name__)
 
-_FILTER_DEPRECATED = _(
-    "This option is deprecated. Consider using the '--filters' option which "
-    "was introduced in microversion 3.33 instead."
-)
-
 
 def _format_attachment(
     attachment: _attachment.Attachment,
@@ -440,18 +435,18 @@ class ListVolumeAttachment(command.Lister):
             '--volume-id',
             metavar='<volume-id>',
             default=None,
-            help=_('Filters results by a volume ID. ') + _FILTER_DEPRECATED,
+            help=_('Filters results by a volume ID.'),
         )
         parser.add_argument(
             '--server-id',
             metavar='<server-id>',
             default=None,
-            help=_('Filters results by a server ID. ') + _FILTER_DEPRECATED,
+            help=_('Filters results by a server ID.'),
         )
         parser.add_argument(
             '--status',
             metavar='<status>',
-            help=_('Filters results by a status. ') + _FILTER_DEPRECATED,
+            help=_('Filters results by a status.'),
         )
         pagination.add_marker_pagination_option_to_parser(parser)
         # TODO(stephenfin): Add once we have an equivalent command for
