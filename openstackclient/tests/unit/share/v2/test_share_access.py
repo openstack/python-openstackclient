@@ -218,6 +218,50 @@ class TestCreateShareAccessRule(TestShareAccess):
             exceptions.CommandError, self.cmd.take_action, parsed_args
         )
 
+    def test_create_with_wait_pre_v245(self):
+        for version in ('2.0', '2.44'):
+            with self.subTest(version=version):
+                self.set_share_api_version(version)
+                parsed_args = self.check_parser(
+                    self.cmd, [self.share.id, 'user', 'demo', '--wait'], []
+                )
+                self.assertRaisesRegex(
+                    exceptions.CommandError,
+                    '2.45 and higher',
+                    self.cmd.take_action,
+                    parsed_args,
+                )
+                self.share.allow.assert_not_called()
+                self.access_rules_mock.get.assert_not_called()
+
+    def test_create_pre_v245_without_wait(self):
+        self.set_share_api_version('2.0')
+        parsed_args = self.check_parser(
+            self.cmd, [self.share.id, 'user', 'demo'], []
+        )
+        self.cmd.take_action(parsed_args)
+
+        self.share.allow.assert_called_once_with(
+            access_type='user',
+            access='demo',
+            access_level=None,
+            metadata={},
+        )
+        self.access_rules_mock.get.assert_not_called()
+
+    def test_create_with_wait_active(self):
+        self.set_share_api_version('2.45')
+        self.access_rule.state = 'active'
+        parsed_args = self.check_parser(
+            self.cmd, [self.share.id, 'user', 'demo', '--wait'], []
+        )
+
+        with mock.patch.object(oscutils.time, 'sleep') as sleep:
+            columns, _data = self.cmd.take_action(parsed_args)
+
+        self.assertEqual(ACCESS_RULE_ATTRIBUTES, columns)
+        sleep.assert_not_called()
+
     def test_create_with_wait(self):
         arglist = [self.share.id, 'user', 'demo', '--wait']
         verifylist = [
@@ -233,8 +277,7 @@ class TestCreateShareAccessRule(TestShareAccess):
 
         self.assertEqual(ACCESS_RULE_ATTRIBUTES, columns)
 
-    @mock.patch('openstackclient.share.v2.share_access.LOG')
-    def test_create_with_wait_error(self, mock_logger):
+    def test_create_with_wait_error(self):
         arglist = [self.share.id, 'user', 'demo', '--wait']
         verifylist = [
             ('share', self.share.id),
@@ -244,14 +287,17 @@ class TestCreateShareAccessRule(TestShareAccess):
         ]
         parsed_args = self.check_parser(self.cmd, arglist, verifylist)
 
-        with mock.patch.object(
-            oscutils, 'wait_for_status', return_value=False
-        ):
-            self.cmd.take_action(parsed_args)
+        self.access_rule.state = 'error'
+        with mock.patch.object(oscutils.time, 'sleep') as sleep:
+            self.assertRaisesRegex(
+                exceptions.CommandError,
+                'is in error state',
+                self.cmd.take_action,
+                parsed_args,
+            )
 
-        mock_logger.error.assert_called_with(
-            "ERROR: Share access rule is in error state."
-        )
+        sleep.assert_not_called()
+        self.access_rules_mock.get.assert_called_once_with(self.access_rule.id)
 
 
 class TestDeleteShareAccessRule(TestShareAccess):
@@ -339,6 +385,52 @@ class TestDeleteShareAccessRule(TestShareAccess):
             self.assertRaises(
                 exceptions.CommandError, self.cmd.take_action, parsed_args
             )
+
+    def test_delete_with_wait_error_state(self):
+        self.access_rule.state = 'error'
+        self.access_rules_mock.get.return_value = self.access_rule
+        parsed_args = self.check_parser(
+            self.cmd, [self.share.id, self.access_rule.id, '--wait'], []
+        )
+
+        with mock.patch.object(oscutils.time, 'sleep') as sleep:
+            self.assertRaisesRegex(
+                exceptions.CommandError,
+                'access rule entered an error state',
+                self.cmd.take_action,
+                parsed_args,
+            )
+
+        sleep.assert_not_called()
+        self.access_rules_mock.get.assert_called_once_with(self.access_rule.id)
+
+    def test_delete_with_wait_pre_v245(self):
+        for version in ('2.0', '2.44'):
+            with self.subTest(version=version):
+                self.set_share_api_version(version)
+                parsed_args = self.check_parser(
+                    self.cmd,
+                    [self.share.id, self.access_rule.id, '--wait'],
+                    [],
+                )
+                self.assertRaisesRegex(
+                    exceptions.CommandError,
+                    '2.45 and higher',
+                    self.cmd.take_action,
+                    parsed_args,
+                )
+                self.share.deny.assert_not_called()
+                self.access_rules_mock.get.assert_not_called()
+
+    def test_delete_pre_v245_without_wait(self):
+        self.set_share_api_version('2.0')
+        parsed_args = self.check_parser(
+            self.cmd, [self.share.id, self.access_rule.id], []
+        )
+        self.cmd.take_action(parsed_args)
+
+        self.share.deny.assert_called_once_with(self.access_rule.id)
+        self.access_rules_mock.get.assert_not_called()
 
     def test_delete_deny_exception(self):
         self.share.deny.side_effect = Exception('boom')
@@ -442,6 +534,31 @@ class TestListShareAccessRule(TestShareAccess):
 
         self.access_rules_mock.access_list.assert_called_with(
             self.share, {'access_type': 'ip', 'access_to': '10.0.0.0/0'}
+        )
+
+    def test_list_with_properties_and_extended_filters(self):
+        parsed_args = self.check_parser(
+            self.cmd,
+            [
+                self.share.id,
+                '--properties',
+                'key=value',
+                '--access-type',
+                'ip',
+                '--access-to',
+                '10.0.0.0/0',
+            ],
+            [],
+        )
+        self.cmd.take_action(parsed_args)
+
+        self.access_rules_mock.access_list.assert_called_once_with(
+            self.share,
+            {
+                'metadata': {'key': 'value'},
+                'access_type': 'ip',
+                'access_to': '10.0.0.0/0',
+            },
         )
 
     def test_list_extended_filters_pre_v282(self):

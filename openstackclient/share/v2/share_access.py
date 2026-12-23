@@ -12,7 +12,6 @@
 
 import argparse
 from collections.abc import Iterable
-import logging
 from typing import Any
 
 from manilaclient import api_versions
@@ -36,8 +35,6 @@ ACCESS_RULE_ATTRIBUTES = [
     'updated_at',
     'properties',
 ]
-
-LOG = logging.getLogger(__name__)
 
 
 class CreateShareAccessRule(command.ShowOne):
@@ -90,7 +87,10 @@ class CreateShareAccessRule(command.ShowOne):
         parser.add_argument(
             "--wait",
             action='store_true',
-            help=_("Wait for share access rule creation."),
+            help=_(
+                "Wait for share access rule creation. "
+                "Only available with API version >= 2.45."
+            ),
         )
         parser.add_argument(
             "--lock-visibility",
@@ -129,6 +129,15 @@ class CreateShareAccessRule(command.ShowOne):
         self, parsed_args: argparse.Namespace
     ) -> tuple[list[str], tuple[Any, ...]]:
         share_client = self.app.client_manager.share
+
+        if (
+            parsed_args.wait
+            and share_client.api_version < api_versions.APIVersion("2.45")
+        ):
+            raise exceptions.CommandError(
+                "Waiting for share access rule creation is only available "
+                "with API microversion 2.45 and higher."
+            )
 
         share = oscutils.find_resource(share_client.shares, parsed_args.share)
 
@@ -189,7 +198,10 @@ class CreateShareAccessRule(command.ShowOne):
                 res_id=access_rule['id'],
                 status_field='state',
             ):
-                LOG.error("ERROR: Share access rule is in error state.")
+                raise exceptions.CommandError(
+                    f"Share access rule '{access_rule['id']}' is in "
+                    f"error state."
+                )
             access_rule = oscutils.find_resource(
                 share_client.share_access_rules, access_rule['id']
             )._info
@@ -225,7 +237,10 @@ class DeleteShareAccessRule(command.Command):
             "--wait",
             action='store_true',
             default=False,
-            help=_("Wait for share access rule deletion."),
+            help=_(
+                "Wait for share access rule deletion. "
+                "Only available with API version >= 2.45."
+            ),
         )
         parser.add_argument(
             "--unrestrict",
@@ -240,6 +255,15 @@ class DeleteShareAccessRule(command.Command):
 
     def take_action(self, parsed_args: argparse.Namespace) -> None:
         share_client = self.app.client_manager.share
+
+        if (
+            parsed_args.wait
+            and share_client.api_version < api_versions.APIVersion("2.45")
+        ):
+            raise exceptions.CommandError(
+                "Waiting for share access rule deletion is only available "
+                "with API microversion 2.45 and higher."
+            )
 
         share = oscutils.find_resource(share_client.shares, parsed_args.share)
 
@@ -258,8 +282,12 @@ class DeleteShareAccessRule(command.Command):
                 if not oscutils.wait_for_delete(
                     manager=share_client.share_access_rules,
                     res_id=parsed_args.id,
+                    status_field='state',
                 ):
-                    raise Exception('timed out while waiting for deletion')
+                    raise exceptions.CommandError(
+                        'access rule entered an error state or timed out '
+                        'while waiting for deletion'
+                    )
         except Exception as e:
             raise exceptions.CommandError(
                 f"Failed to delete share access rule '{parsed_args.id}' "

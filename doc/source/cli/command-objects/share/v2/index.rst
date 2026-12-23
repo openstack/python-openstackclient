@@ -85,13 +85,7 @@ share service
 -------------
 
 .. autoprogram-cliff:: openstack.share.v2
-   :command: share service set
-
-.. autoprogram-cliff:: openstack.share.v2
-   :command: share service list
-
-.. autoprogram-cliff:: openstack.share.v2
-   :command: share service ensure shares
+   :command: share service *
 
 
 share type
