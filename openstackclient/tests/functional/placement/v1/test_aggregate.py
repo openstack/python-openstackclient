@@ -102,7 +102,7 @@ class TestAggregate(base.BaseTestCase):
         agg = str(uuid.uuid4())
         self.assertRaisesRegex(
             exceptions.CommandFailed,
-            "Operation or argument is not supported with version 1.1",
+            '--os-placement-api-version',
             self.resource_provider_aggregate_set,
             rp['uuid'],
             agg,

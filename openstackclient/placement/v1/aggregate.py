@@ -14,16 +14,17 @@ import argparse
 from collections.abc import Iterable
 from typing import Any
 
+from openstack import utils as sdk_utils
 from osc_lib import exceptions
 
 from openstackclient import command
-from openstackclient.placement import version
+from openstackclient.i18n import _
 
 BASE_URL = '/resource_providers/{uuid}/aggregates'
 FIELDS = ('uuid',)
 
 
-class SetAggregate(command.Lister, version.CheckerMixin):
+class SetAggregate(command.Lister):
     """Associate a list of aggregates with the resource provider.
 
     Each request cleans up previously associated resource provider
@@ -62,33 +63,45 @@ class SetAggregate(command.Lister, version.CheckerMixin):
         )
         return parser
 
-    @version.check(version.ge('1.1'))
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[tuple[str, ...], Iterable[tuple[Any, ...]]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = BASE_URL.format(uuid=parsed_args.uuid)
+        if not sdk_utils.supports_microversion(placement_client, '1.1'):
+            msg = _(
+                "--os-placement-api-version 1.1 or greater is required to "
+                "support the 'aggregate set' command"
+            )
+            raise exceptions.CommandError(msg)
+
         aggregate = parsed_args.aggregate
         generation = None
         if parsed_args.generation is not None:
-            self.check_version(version.ge('1.19'))
+            if not sdk_utils.supports_microversion(placement_client, '1.19'):
+                msg = _(
+                    '--os-placement-api-version 1.19 or greater is required '
+                    'to support the --generation option'
+                )
+                raise exceptions.CommandError(msg)
             generation = parsed_args.generation
 
-        if self.compare_version(version.lt('1.19')):
-            resp = http.request('PUT', url, json=aggregate).json()
-        # Microversion 1.19 and beyond a generation argument is
-        # required to write aggregates.
-        elif generation is not None:
-            data = {
-                'aggregates': aggregate,
-                'resource_provider_generation': generation,
-            }
-            resp = http.request('PUT', url, json=data).json()
+        if not sdk_utils.supports_microversion(placement_client, '1.19'):
+            rp = placement_client.set_resource_provider_aggregates(
+                parsed_args.uuid, *aggregate
+            )
         else:
-            raise exceptions.CommandError('A generation must be specified.')
+            if generation is None:
+                raise exceptions.CommandError(
+                    'A generation must be specified.'
+                )
+            # Fetch the RP, override generation with the user-provided value
+            # (for explicit conflict detection), then call set_aggregates.
+            rp = placement_client.get_resource_provider(parsed_args.uuid)
+            rp.generation = generation
+            rp = rp.set_aggregates(placement_client, aggregates=aggregate)
 
-        return FIELDS, [(r,) for r in resp['aggregates']]
+        return FIELDS, [(a,) for a in rp.aggregates]
 
 
 class ListAggregate(command.Lister):
@@ -104,12 +117,19 @@ class ListAggregate(command.Lister):
         )
         return parser
 
-    @version.check(version.ge('1.1'))
     def take_action(
         self, parsed_args: argparse.Namespace
     ) -> tuple[tuple[str, ...], Iterable[tuple[Any, ...]]]:
-        http = self.app.client_manager.placement
+        placement_client = self.app.client_manager.sdk_connection.placement
 
-        url = BASE_URL.format(uuid=parsed_args.uuid)
-        resp = http.request('GET', url).json()
-        return FIELDS, [(r,) for r in resp['aggregates']]
+        if not sdk_utils.supports_microversion(placement_client, '1.1'):
+            msg = _(
+                "--os-placement-api-version 1.1 or greater is required to "
+                "support the 'aggregate list' command"
+            )
+            raise exceptions.CommandError(msg)
+
+        rp = placement_client.fetch_resource_provider_aggregates(
+            parsed_args.uuid
+        )
+        return FIELDS, [(a,) for a in rp.aggregates]
